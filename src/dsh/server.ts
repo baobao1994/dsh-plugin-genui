@@ -451,12 +451,36 @@ export function apply(ctx: Context, config: unknown): void {
   primeOwnerScope(anyCtx);
 
   const store = new SettingsStore(config);
+  const bridge = createDshHostBridge(anyCtx);
+  let toolsScope: { tools?: { register?: (def: unknown) => (() => void) | void } } | undefined;
+  let disposeRenderTool: (() => void) | undefined;
+  const renderTool = createRenderUiTool(bridge);
+
+  const reconcileRenderTool = (enabled: boolean) => {
+    if (enabled && toolsScope?.tools?.register) {
+      if (!disposeRenderTool) {
+        const dispose = toolsScope.tools.register(renderTool);
+        disposeRenderTool = typeof dispose === "function" ? dispose : () => undefined;
+      }
+      return;
+    }
+    if (disposeRenderTool) {
+      const prev = disposeRenderTool;
+      disposeRenderTool = undefined;
+      try {
+        prev();
+      } catch {
+        // ignore dispose error
+      }
+    }
+  };
+
   const syncSettings = (s: GenUiSettings) => {
     setExtraLoadFolders(parseFolders(s.extraFolders));
+    reconcileRenderTool(s.autoInstructions);
   };
   syncSettings(store.read());
 
-  const bridge = createDshHostBridge(anyCtx);
   const lookups = createWebLookups(
     async () => store.read().webLookups,
     () => store.read().webLookups,
@@ -469,7 +493,14 @@ export function apply(ctx: Context, config: unknown): void {
     store,
     syncSettings,
     lookups,
-    getAgentsService: () => latestAgentsSvc ?? anyCtx.get?.("agents"),
+    getAgentsService: () => {
+      if (latestAgentsSvc) return latestAgentsSvc;
+      try {
+        return anyCtx.get?.("agents");
+      } catch {
+        return undefined;
+      }
+    },
   });
 
   // 1. Expose DSH_THREAD_STORAGE per session
@@ -519,13 +550,13 @@ export function apply(ctx: Context, config: unknown): void {
     // optional systemPrompt
   }
 
-  // 3. Register render_ui tool + allow without confirmation prompt
+  // 3. Register render_ui tool + allow without confirmation prompt.
+  // DSH 0.3 removed the 2nd `{ when }` argument from `tools.register(tool)`,
+  // so toggle registration directly whenever `autoInstructions` changes.
   try {
     anyCtx.inject(["tools"], (scope: any) => {
-      const renderTool = createRenderUiTool(bridge);
-      const disposeTool = scope.tools?.register?.(renderTool, {
-        when: () => store.read().autoInstructions,
-      });
+      toolsScope = scope;
+      reconcileRenderTool(store.read().autoInstructions);
       const disposeHook = scope.on?.(
         "tools/pre-execute",
         async (exec: { name?: string }, next: () => Promise<unknown>) => {
@@ -536,7 +567,8 @@ export function apply(ctx: Context, config: unknown): void {
         },
       );
       return () => {
-        if (typeof disposeTool === "function") disposeTool();
+        if (toolsScope === scope) toolsScope = undefined;
+        reconcileRenderTool(false);
         if (typeof disposeHook === "function") disposeHook();
       };
     });

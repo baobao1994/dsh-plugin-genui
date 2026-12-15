@@ -35317,10 +35317,14 @@ function parseTimestamp(value) {
 }
 function createDshHostBridge(ctx) {
   let sessionsSvc;
+  let sessionPersistenceSvc;
   let agentsSvc;
   let workspacesSvc;
   softBind(ctx, "sessions", (svc) => {
     sessionsSvc = svc;
+  });
+  softBind(ctx, "sessionPersistence", (svc) => {
+    sessionPersistenceSvc = svc;
   });
   softBind(ctx, "agents", (svc) => {
     agentsSvc = svc;
@@ -35332,6 +35336,14 @@ function createDshHostBridge(ctx) {
     if (sessionsSvc) return sessionsSvc;
     try {
       return ctx.get?.("sessions");
+    } catch {
+      return void 0;
+    }
+  };
+  const getSessionPersistence = () => {
+    if (sessionPersistenceSvc) return sessionPersistenceSvc;
+    try {
+      return ctx.get?.("sessionPersistence");
     } catch {
       return void 0;
     }
@@ -35366,45 +35378,90 @@ function createDshHostBridge(ctx) {
     }
     return void 0;
   };
+  const readPersistedSession = async (sessionId, reader) => {
+    const persistence = getSessionPersistence();
+    if (!persistence || typeof persistence.open !== "function") return void 0;
+    let handle;
+    try {
+      handle = await persistence.open(sessionId, "read");
+      if (!handle) return void 0;
+      return await reader(handle);
+    } catch {
+      return void 0;
+    } finally {
+      if (handle && typeof handle.close === "function") {
+        await handle.close().catch(() => void 0);
+      }
+    }
+  };
   return {
     async resolveAgentCwd(agentId) {
       if (!agentId || agentId.startsWith("__")) return null;
       const sessions = getSessions();
-      if (!sessions) return null;
-      const live = sessions.get?.(agentId);
-      if (live?.header?.cwd) return live.header.cwd;
-      if (typeof sessions.list === "function") {
-        try {
+      if (sessions) {
+        const live = sessions.get?.(agentId);
+        if (live?.header?.cwd) return live.header.cwd;
+        if (typeof sessions.list === "function") {
+          try {
+            const listed = await sessions.list();
+            if (Array.isArray(listed)) {
+              for (const item of listed) {
+                const id = item?.id ?? item?.header?.id;
+                if (id === agentId) {
+                  const cwd = item?.header?.cwd ?? item?.cwd;
+                  if (cwd) return cwd;
+                }
+              }
+            }
+          } catch {
+          }
+        }
+        const opened = await openOrGetSession(agentId);
+        if (opened?.header?.cwd) return opened.header.cwd;
+      }
+      const persistedCwd = await readPersistedSession(agentId, (handle) => handle.header?.cwd ?? null);
+      return persistedCwd ?? null;
+    },
+    async listAgents() {
+      const sessions = getSessions();
+      const persistence = getSessionPersistence();
+      const agents = getAgents();
+      if (!sessions?.list && !persistence?.list) return [];
+      try {
+        const rawItems = [];
+        const seenIds = /* @__PURE__ */ new Set();
+        if (typeof sessions?.list === "function") {
           const listed = await sessions.list();
           if (Array.isArray(listed)) {
             for (const item of listed) {
               const id = item?.id ?? item?.header?.id;
-              if (id === agentId) {
-                const cwd = item?.header?.cwd ?? item?.cwd;
-                if (cwd) return cwd;
-              }
+              if (!id || seenIds.has(id)) continue;
+              seenIds.add(id);
+              rawItems.push(item);
             }
           }
-        } catch {
         }
-      }
-      const opened = await openOrGetSession(agentId);
-      return opened?.header?.cwd ?? null;
-    },
-    async listAgents() {
-      const sessions = getSessions();
-      const agents = getAgents();
-      if (!sessions?.list) return [];
-      try {
-        const listed = await sessions.list();
-        if (!Array.isArray(listed)) return [];
+        if (typeof persistence?.list === "function") {
+          try {
+            const stored = await persistence.list();
+            if (Array.isArray(stored)) {
+              for (const snap of stored) {
+                const id = snap?.header?.id;
+                if (!id || seenIds.has(id)) continue;
+                seenIds.add(id);
+                rawItems.push({ id, header: snap.header });
+              }
+            }
+          } catch {
+          }
+        }
         const results = [];
-        for (const rawItem of listed) {
+        for (const rawItem of rawItems) {
           const hdr = rawItem?.header;
           const id = rawItem?.id ?? hdr?.id;
           if (!id) continue;
           const liveAgent = agents?.get?.(id);
-          const liveSession = sessions.get?.(id) ?? (typeof rawItem?.snapshotEvents === "function" ? rawItem : void 0);
+          const liveSession = sessions?.get?.(id) ?? (typeof rawItem?.snapshotEvents === "function" ? rawItem : void 0);
           const events = liveSession?.snapshotEvents?.() ?? [];
           const fromEvents = events.length > 0 ? extractTextFromEvents(events) : { provider: null, model: null };
           const cwd = hdr?.cwd ?? rawItem.cwd ?? null;
@@ -35431,13 +35488,21 @@ function createDshHostBridge(ctx) {
     },
     async readLastAssistantText(agentId) {
       const session = await openOrGetSession(agentId);
-      if (!session?.snapshotEvents) return null;
-      try {
-        const events = session.snapshotEvents();
-        return extractTextFromEvents(events).text;
-      } catch {
-        return null;
+      if (session?.snapshotEvents) {
+        try {
+          const events = session.snapshotEvents();
+          return extractTextFromEvents(events).text;
+        } catch {
+          return null;
+        }
       }
+      const persistedText = await readPersistedSession(agentId, async (handle) => {
+        if (typeof handle.read !== "function") return null;
+        const slice = await handle.read();
+        const events = Array.isArray(slice?.events) ? slice.events : [];
+        return extractTextFromEvents(events).text;
+      });
+      return persistedText ?? null;
     },
     async listWorkspaces() {
       const workspaces = getWorkspaces();
@@ -35484,14 +35549,14 @@ function scopeOf(ctx) {
 function pickConnection(candidate) {
   if (!candidate) return void 0;
   try {
-    if (candidate.connection) return candidate.connection;
-  } catch {
-  }
-  try {
     if (typeof candidate.get === "function") {
       const found = candidate.get("connection");
       if (found) return found;
     }
+  } catch {
+  }
+  try {
+    if (candidate.connection) return candidate.connection;
   } catch {
   }
   return void 0;
@@ -35968,11 +36033,32 @@ function apply(ctx, config2) {
   const anyCtx = ctx;
   primeOwnerScope(anyCtx);
   const store = new SettingsStore(config2);
+  const bridge = createDshHostBridge(anyCtx);
+  let toolsScope;
+  let disposeRenderTool;
+  const renderTool = createRenderUiTool(bridge);
+  const reconcileRenderTool = (enabled) => {
+    if (enabled && toolsScope?.tools?.register) {
+      if (!disposeRenderTool) {
+        const dispose = toolsScope.tools.register(renderTool);
+        disposeRenderTool = typeof dispose === "function" ? dispose : () => void 0;
+      }
+      return;
+    }
+    if (disposeRenderTool) {
+      const prev = disposeRenderTool;
+      disposeRenderTool = void 0;
+      try {
+        prev();
+      } catch {
+      }
+    }
+  };
   const syncSettings = (s) => {
     setExtraLoadFolders(parseFolders(s.extraFolders));
+    reconcileRenderTool(s.autoInstructions);
   };
   syncSettings(store.read());
-  const bridge = createDshHostBridge(anyCtx);
   const lookups = createWebLookups(
     async () => store.read().webLookups,
     () => store.read().webLookups
@@ -35983,7 +36069,14 @@ function apply(ctx, config2) {
     store,
     syncSettings,
     lookups,
-    getAgentsService: () => latestAgentsSvc ?? anyCtx.get?.("agents")
+    getAgentsService: () => {
+      if (latestAgentsSvc) return latestAgentsSvc;
+      try {
+        return anyCtx.get?.("agents");
+      } catch {
+        return void 0;
+      }
+    }
   });
   try {
     anyCtx.inject(["shellEnv"], (scope) => {
@@ -36026,10 +36119,8 @@ function apply(ctx, config2) {
   }
   try {
     anyCtx.inject(["tools"], (scope) => {
-      const renderTool = createRenderUiTool(bridge);
-      const disposeTool = scope.tools?.register?.(renderTool, {
-        when: () => store.read().autoInstructions
-      });
+      toolsScope = scope;
+      reconcileRenderTool(store.read().autoInstructions);
       const disposeHook = scope.on?.(
         "tools/pre-execute",
         async (exec, next) => {
@@ -36040,7 +36131,8 @@ function apply(ctx, config2) {
         }
       );
       return () => {
-        if (typeof disposeTool === "function") disposeTool();
+        if (toolsScope === scope) toolsScope = void 0;
+        reconcileRenderTool(false);
         if (typeof disposeHook === "function") disposeHook();
       };
     });

@@ -34,17 +34,17 @@ function scopeOf(ctx: AdmissionContext | undefined): any {
 function pickConnection(candidate: any): OwnerConnection | undefined {
   if (!candidate) return undefined;
   try {
-    if (candidate.connection) return candidate.connection as OwnerConnection;
-  } catch {
-    // ignore fiber getter error
-  }
-  try {
     if (typeof candidate.get === "function") {
       const found = candidate.get("connection");
       if (found) return found as OwnerConnection;
     }
   } catch {
     // ignore lookup error
+  }
+  try {
+    if (candidate.connection) return candidate.connection as OwnerConnection;
+  } catch {
+    // ignore fiber getter error (e.g. cordis 4.2 uninjected property proxy)
   }
   return undefined;
 }

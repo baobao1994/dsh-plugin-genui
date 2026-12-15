@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { agentStorageDir } from "../../server/data-source";
 import { createRenderUiTool } from "../../server/render-tool";
 import { REPAIR_MARKER } from "../../shared/fallback";
+import { createDshHostBridge } from "./host-bridge";
 import { fileAddressFor } from "./file-address";
 import { allowOwnerRequest, isOriginAllowed } from "./owner-admission";
 import { apply, buildRpcHandlers, createApiHandler } from "./server";
@@ -740,5 +741,155 @@ describe("web net proxy resolution & refusal", () => {
     expect(refusal(new URL("https://10.0.0.8/"))).toContain("public internet");
     expect(refusal(new URL("https://[::1]/"))).toContain("public internet");
     expect(refusal(new URL("https://[2001:db8::1]/"))).toContain("public internet");
+  });
+});
+
+describe("dsh 0.3 / cordis 4.2 compatibility", () => {
+  it("declares engines.dsh compatible with both 0.2.x and 0.3.x (including rc prereleases)", async () => {
+    const pkgPath = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../package.json");
+    const raw = await import("node:fs/promises").then((fs) => fs.readFile(pkgPath, "utf8"));
+    const pkg = JSON.parse(raw) as { engines?: { dsh?: string }; peerDependencies?: Record<string, string> };
+    expect(pkg.engines?.dsh).toBe(">=0.2.1-rc.1 <0.4.0-0");
+    expect(pkg.peerDependencies?.["@deepseek-ai/cordis"]).toBe("^4.0.0");
+  });
+
+  it("toggles render_ui tool registration via disposer (single-arg tools.register) when autoInstructions changes", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "dsh-genui-03-tool-"));
+    cleanupDirs.push(dir);
+
+    let activeTool: any = null;
+    const registerArgsCount: number[] = [];
+    let routeHandler: ((req: IncomingMessage, res: ServerResponse) => Promise<void>) | undefined;
+
+    const mockCtx: any = {
+      connection: { admit: () => ({ peer: { principal: { kind: "owner" } } }) },
+      tools: {
+        register(...args: any[]) {
+          registerArgsCount.push(args.length);
+          activeTool = args[0];
+          return () => {
+            if (activeTool === args[0]) activeTool = null;
+          };
+        },
+      },
+      webServer: {
+        register: (route: any) => {
+          routeHandler = route.handler;
+          return () => undefined;
+        },
+      },
+      get: (name: string) => mockCtx[name],
+      on: () => () => undefined,
+      inject: (_deps: string[], cb: (scope: any) => any) => cb(mockCtx),
+    };
+
+    const prevHome = process.env.DSH_HOME;
+    process.env.DSH_HOME = dir;
+    try {
+      apply(mockCtx, { autoInstructions: true, autoRepair: true, webLookups: false, extraFolders: "" });
+      expect(registerArgsCount).toEqual([1]);
+      expect(activeTool?.name).toBe("render_ui");
+
+      // Turn autoInstructions off through HTTP settings RPC -> tool is unregistered
+      const srv = createServer((req, res) => {
+        void routeHandler!(req, res);
+      });
+      await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", () => resolve()));
+      try {
+        const addr = srv.address();
+        if (!addr || typeof addr === "string") throw new Error("unexpected addr");
+        const url = `http://127.0.0.1:${addr.port}/genui/api`;
+
+        const offRes = await fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ method: "genui.settings_save", input: { autoInstructions: false } }),
+        });
+        expect(offRes.status).toBe(200);
+        expect(activeTool).toBeNull();
+
+        const onRes = await fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ method: "genui.settings_save", input: { autoInstructions: true } }),
+        });
+        expect(onRes.status).toBe(200);
+        expect(activeTool?.name).toBe("render_ui");
+        expect(registerArgsCount).toEqual([1, 1]);
+      } finally {
+        await new Promise<void>((resolve) => srv.close(() => resolve()));
+      }
+    } finally {
+      if (prevHome === undefined) delete process.env.DSH_HOME;
+      else process.env.DSH_HOME = prevHome;
+    }
+  });
+
+  it("falls back to 0.3 sessionPersistence for cold sessions and closes read handles", async () => {
+    let closedCount = 0;
+    const coldHeader = { id: "sess_cold_1", cwd: "/tmp/cold-repo", title: "Cold Thread", createdAt: 1700000000000 };
+    const coldEvents = [
+      { type: "assistant/message", data: { message: { content: [{ type: "text", text: "Hello from 0.3 persistence" }] } } },
+    ];
+
+    const services: Record<string, any> = {
+      // DSH 0.3 SessionStore has get() and list() for live sessions, no open()
+      sessions: {
+        get: (id: string) =>
+          id === "sess_live_1"
+            ? { id: "sess_live_1", header: { id: "sess_live_1", cwd: "/tmp/live-repo", title: "Live Thread" }, snapshotEvents: () => [] }
+            : undefined,
+        list: () => [
+          { id: "sess_live_1", header: { id: "sess_live_1", cwd: "/tmp/live-repo", title: "Live Thread" }, snapshotEvents: () => [] },
+        ],
+      },
+      sessionPersistence: {
+        list: async () => [
+          { header: { id: "sess_live_1", cwd: "/tmp/live-repo", title: "Live Thread" } },
+          { header: coldHeader },
+        ],
+        open: async (id: string, access: "read" | "write") => {
+          expect(access).toBe("read");
+          if (id !== "sess_cold_1") return undefined;
+          return {
+            id,
+            header: coldHeader,
+            read: async () => ({ events: coldEvents }),
+            close: async () => {
+              closedCount += 1;
+            },
+          };
+        },
+      },
+      agents: { get: () => undefined },
+    };
+
+    // Simulate Cordis 4.2 strict proxy: reading uninjected services directly on root throws
+    const makeStrictProxy = (injected: Set<string>): any =>
+      new Proxy(
+        {
+          get: (name: string) => services[name],
+          inject: (deps: string[], cb: (child: any) => any) => {
+            cb(makeStrictProxy(new Set([...injected, ...deps])));
+          },
+        },
+        {
+          get(target, prop, receiver) {
+            if (prop in target) return Reflect.get(target, prop, receiver);
+            if (typeof prop === "string" && injected.has(prop)) return services[prop];
+            throw new Error(`cannot get property "${String(prop)}" without inject`);
+          },
+        },
+      );
+
+    const bridge = createDshHostBridge(makeStrictProxy(new Set()));
+    expect(await bridge.resolveAgentCwd("sess_live_1")).toBe("/tmp/live-repo");
+    expect(await bridge.resolveAgentCwd("sess_cold_1")).toBe("/tmp/cold-repo");
+    expect(await bridge.readLastAssistantText!("sess_cold_1")).toBe("Hello from 0.3 persistence");
+    expect(closedCount).toBe(2);
+
+    const listed = await bridge.listAgents!();
+    expect(listed.map((a) => a.id)).toEqual(["sess_live_1", "sess_cold_1"]);
+    expect(listed[1]?.cwd).toBe("/tmp/cold-repo");
   });
 });

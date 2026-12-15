@@ -70,6 +70,22 @@ interface SessionsServiceLike {
   list?: () => Promise<readonly SessionSummaryLike[]> | readonly SessionSummaryLike[];
 }
 
+interface SessionHandleLike {
+  readonly id?: string;
+  readonly header?: SessionLike["header"];
+  read?: (offset?: number, length?: number) => Promise<{ readonly events?: readonly SessionEventLike[] }>;
+  close?: () => Promise<void>;
+}
+
+interface SessionPersistenceSnapshotLike {
+  readonly header?: SessionLike["header"];
+}
+
+interface SessionPersistenceServiceLike {
+  open?: (id: string, access: "read" | "write") => Promise<SessionHandleLike | undefined>;
+  list?: () => Promise<readonly SessionPersistenceSnapshotLike[]> | readonly SessionPersistenceSnapshotLike[];
+}
+
 interface AgentLike {
   readonly status?: string;
   readonly state?: string;
@@ -148,11 +164,15 @@ function parseTimestamp(value: number | string | undefined): number {
 
 export function createDshHostBridge(ctx: BridgeContextLike): HostBridge {
   let sessionsSvc: SessionsServiceLike | undefined;
+  let sessionPersistenceSvc: SessionPersistenceServiceLike | undefined;
   let agentsSvc: AgentsServiceLike | undefined;
   let workspacesSvc: WorkspacesServiceLike | undefined;
 
   softBind<SessionsServiceLike>(ctx, "sessions", (svc) => {
     sessionsSvc = svc;
+  });
+  softBind<SessionPersistenceServiceLike>(ctx, "sessionPersistence", (svc) => {
+    sessionPersistenceSvc = svc;
   });
   softBind<AgentsServiceLike>(ctx, "agents", (svc) => {
     agentsSvc = svc;
@@ -165,6 +185,15 @@ export function createDshHostBridge(ctx: BridgeContextLike): HostBridge {
     if (sessionsSvc) return sessionsSvc;
     try {
       return ctx.get?.("sessions") as SessionsServiceLike | undefined;
+    } catch {
+      return undefined;
+    }
+  };
+
+  const getSessionPersistence = (): SessionPersistenceServiceLike | undefined => {
+    if (sessionPersistenceSvc) return sessionPersistenceSvc;
+    try {
+      return ctx.get?.("sessionPersistence") as SessionPersistenceServiceLike | undefined;
     } catch {
       return undefined;
     }
@@ -203,52 +232,106 @@ export function createDshHostBridge(ctx: BridgeContextLike): HostBridge {
     return undefined;
   };
 
+  const readPersistedSession = async <T>(
+    sessionId: string,
+    reader: (handle: SessionHandleLike) => Promise<T> | T,
+  ): Promise<T | undefined> => {
+    const persistence = getSessionPersistence();
+    if (!persistence || typeof persistence.open !== "function") return undefined;
+    let handle: SessionHandleLike | undefined;
+    try {
+      handle = await persistence.open(sessionId, "read");
+      if (!handle) return undefined;
+      return await reader(handle);
+    } catch {
+      return undefined;
+    } finally {
+      if (handle && typeof handle.close === "function") {
+        await handle.close().catch(() => undefined);
+      }
+    }
+  };
+
   return {
     async resolveAgentCwd(agentId: string): Promise<string | null> {
       if (!agentId || agentId.startsWith("__")) return null;
       const sessions = getSessions();
-      if (!sessions) return null;
 
-      const live = sessions.get?.(agentId);
-      if (live?.header?.cwd) return live.header.cwd;
+      if (sessions) {
+        const live = sessions.get?.(agentId);
+        if (live?.header?.cwd) return live.header.cwd;
 
-      if (typeof sessions.list === "function") {
-        try {
-          const listed = await sessions.list();
-          if (Array.isArray(listed)) {
-            for (const item of listed as readonly (SessionLike & SessionSummaryLike)[]) {
-              const id = item?.id ?? item?.header?.id;
-              if (id === agentId) {
-                const cwd = item?.header?.cwd ?? item?.cwd;
-                if (cwd) return cwd;
+        if (typeof sessions.list === "function") {
+          try {
+            const listed = await sessions.list();
+            if (Array.isArray(listed)) {
+              for (const item of listed as readonly (SessionLike & SessionSummaryLike)[]) {
+                const id = item?.id ?? item?.header?.id;
+                if (id === agentId) {
+                  const cwd = item?.header?.cwd ?? item?.cwd;
+                  if (cwd) return cwd;
+                }
               }
             }
+          } catch {
+            // ignore list error
           }
-        } catch {
-          // ignore list error
         }
+
+        const opened = await openOrGetSession(agentId);
+        if (opened?.header?.cwd) return opened.header.cwd;
       }
 
-      const opened = await openOrGetSession(agentId);
-      return opened?.header?.cwd ?? null;
+      const persistedCwd = await readPersistedSession(agentId, (handle) => handle.header?.cwd ?? null);
+      return persistedCwd ?? null;
     },
 
     async listAgents(): Promise<readonly HostAgentInfo[]> {
       const sessions = getSessions();
+      const persistence = getSessionPersistence();
       const agents = getAgents();
-      if (!sessions?.list) return [];
+      if (!sessions?.list && !persistence?.list) return [];
 
       try {
-        const listed = await sessions.list();
-        if (!Array.isArray(listed)) return [];
+        const rawItems: Array<SessionLike & SessionSummaryLike> = [];
+        const seenIds = new Set<string>();
+
+        if (typeof sessions?.list === "function") {
+          const listed = await sessions.list();
+          if (Array.isArray(listed)) {
+            for (const item of listed as readonly (SessionLike & SessionSummaryLike)[]) {
+              const id = item?.id ?? item?.header?.id;
+              if (!id || seenIds.has(id)) continue;
+              seenIds.add(id);
+              rawItems.push(item);
+            }
+          }
+        }
+
+        if (typeof persistence?.list === "function") {
+          try {
+            const stored = await persistence.list();
+            if (Array.isArray(stored)) {
+              for (const snap of stored) {
+                const id = snap?.header?.id;
+                if (!id || seenIds.has(id)) continue;
+                seenIds.add(id);
+                rawItems.push({ id, header: snap.header });
+              }
+            }
+          } catch {
+            // ignore persistence list error
+          }
+        }
+
         const results: HostAgentInfo[] = [];
 
-        for (const rawItem of listed as readonly (SessionLike & SessionSummaryLike)[]) {
+        for (const rawItem of rawItems) {
           const hdr = rawItem?.header;
           const id = rawItem?.id ?? hdr?.id;
           if (!id) continue;
           const liveAgent = agents?.get?.(id);
-          const liveSession = sessions.get?.(id) ?? (typeof rawItem?.snapshotEvents === "function" ? rawItem : undefined);
+          const liveSession = sessions?.get?.(id) ?? (typeof rawItem?.snapshotEvents === "function" ? rawItem : undefined);
           const events = liveSession?.snapshotEvents?.() ?? [];
           const fromEvents = events.length > 0 ? extractTextFromEvents(events) : { provider: null, model: null };
           const cwd = hdr?.cwd ?? rawItem.cwd ?? null;
@@ -282,13 +365,21 @@ export function createDshHostBridge(ctx: BridgeContextLike): HostBridge {
 
     async readLastAssistantText(agentId: string): Promise<string | null> {
       const session = await openOrGetSession(agentId);
-      if (!session?.snapshotEvents) return null;
-      try {
-        const events = session.snapshotEvents();
-        return extractTextFromEvents(events).text;
-      } catch {
-        return null;
+      if (session?.snapshotEvents) {
+        try {
+          const events = session.snapshotEvents();
+          return extractTextFromEvents(events).text;
+        } catch {
+          return null;
+        }
       }
+      const persistedText = await readPersistedSession(agentId, async (handle) => {
+        if (typeof handle.read !== "function") return null;
+        const slice = await handle.read();
+        const events = Array.isArray(slice?.events) ? slice.events : [];
+        return extractTextFromEvents(events).text;
+      });
+      return persistedText ?? null;
     },
 
     async listWorkspaces(): Promise<readonly HostWorkspaceInfo[]> {

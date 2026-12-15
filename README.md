@@ -2,7 +2,7 @@
 
 **智能体直接在 DeepSeek Harness（DSH）对话里画出图表、表格、地图、计划和表单。**
 
-本插件从 [anh-chu/paseo-plugin-genui](https://github.com/anh-chu/paseo-plugin-genui) 迁移而来（上游 fork 自 [ComicBit/bb-plugin-genui](https://github.com/ComicBit/bb-plugin-genui)，Apache-2.0），面向 DSH `>=0.2.1-rc.1 <0.3.0` 原生运行。对宿主零侵入：通过 Cordis bundle 补丁、Lazy-CJS Web 客户端注入和 owner 鉴权的 HTTP RPC 接入，不改 DSH 源码。
+本插件从 [anh-chu/paseo-plugin-genui](https://github.com/anh-chu/paseo-plugin-genui) 迁移而来（上游 fork 自 [ComicBit/bb-plugin-genui](https://github.com/ComicBit/bb-plugin-genui)，Apache-2.0），面向 DSH `>=0.2.1-rc.1 <0.4.0-0`（同时兼容 0.2.x 与 0.3.x）原生运行。对宿主零侵入：通过 Cordis bundle 补丁、Lazy-CJS Web 客户端注入和 owner 鉴权的 HTTP RPC 接入，不改 DSH 源码。
 
 ## 效果预览
 
