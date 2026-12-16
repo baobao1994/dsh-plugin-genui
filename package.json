@@ -1,6 +1,6 @@
 {
   "name": "@liuxing7954/dsh-plugin-genui",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "DSH 交互式 UI 插件：在对话中内联渲染图表、表格、流程图、计划、决策与表单卡片。",
   "keywords": [
     "deepseek",
