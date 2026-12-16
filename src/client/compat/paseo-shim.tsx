@@ -121,7 +121,7 @@ export interface PluginClientContext {
       ref(id: string): {
         workspaceId: string | null;
         refresh(): Promise<void>;
-        send(text: string): Promise<void>;
+        send(text: string, options?: { activeTurnBehavior?: "steer" | "queue" }): Promise<void>;
       };
     };
   };
@@ -356,6 +356,31 @@ export function useRpc<TIn, TOut>(
   );
 }
 
+const settingsListeners = new Set<(settings: GenUiSettings) => void>();
+
+function notifyGenUiSettings(settings: GenUiSettings): void {
+  for (const listener of settingsListeners) {
+    try {
+      listener(settings);
+    } catch {
+      // ignore subscriber failure
+    }
+  }
+}
+
+export function subscribeGenUiSettings(listener: (settings: GenUiSettings) => void): () => void {
+  settingsListeners.add(listener);
+  return () => {
+    settingsListeners.delete(listener);
+  };
+}
+
+export async function fetchGenUiSettings(): Promise<GenUiSettings> {
+  const res = await callGenUiRpc<Record<string, never>, GenUiSettings>(settingsGetRpc.name, {});
+  notifyGenUiSettings(res);
+  return res;
+}
+
 export function useSettings(_def: typeof genuiSettings) {
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [values, setValues] = useState<GenUiSettings>(genuiSettings.defaults);
@@ -364,7 +389,12 @@ export function useSettings(_def: typeof genuiSettings) {
 
   useEffect(() => {
     let active = true;
-    void callGenUiRpc<Record<string, never>, GenUiSettings>(settingsGetRpc.name, {})
+    const unsubscribe = subscribeGenUiSettings((next) => {
+      if (!active) return;
+      setValues(next);
+      setStatus("ready");
+    });
+    void fetchGenUiSettings()
       .then((res) => {
         if (!active) return;
         setValues(res);
@@ -377,6 +407,7 @@ export function useSettings(_def: typeof genuiSettings) {
       });
     return () => {
       active = false;
+      unsubscribe();
     };
   }, []);
 
@@ -387,6 +418,7 @@ export function useSettings(_def: typeof genuiSettings) {
     );
     setValues(updated);
     setRevision((r) => r + 1);
+    notifyGenUiSettings(updated);
   }, []);
 
   if (status === "loading") return { status: "loading" as const };
@@ -527,7 +559,7 @@ export function usePaseo() {
         return {
           workspaceId: null as string | null,
           async refresh() {},
-          async send(_text: string) {},
+          async send(_text: string, _options?: { activeTurnBehavior?: "steer" | "queue" }) {},
         };
       },
     },

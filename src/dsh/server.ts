@@ -29,7 +29,7 @@ import {
 } from "../../server/project";
 import { createRenderUiTool } from "../../server/render-tool";
 import { createWebLookups } from "../../server/web/lookups";
-import type { ChangesResult, CommitsResult } from "../../shared/core/project";
+import { parsePullRequestTarget, type ChangesResult, type CommitsResult } from "../../shared/core/project";
 import { checkSpec, findFences, REPAIR_MARKER, renderReplyMarkdown, repairRequest } from "../../shared/fallback";
 import { buildFullInstructions, GENUI_MARKER } from "../../shared/instructions";
 import {
@@ -237,7 +237,11 @@ export function buildRpcHandlers(server: GenUiServerContext): Map<string, RpcEnt
     },
     {
       def: projectPullRequestRpc,
-      handle: ({ agentId }) => readProjectPullRequest(bridge, agentId),
+      handle: ({ agentId, target }) => {
+        const parsed = parsePullRequestTarget(target);
+        if (!parsed.ok) return { ok: false as const, reason: "invalid" as const, message: parsed.error };
+        return readProjectPullRequest(bridge, agentId, parsed.value);
+      },
     },
     {
       def: projectThreadsRpc,
@@ -405,7 +409,7 @@ export function createApiHandler(
 
 function collectAssistantReply(events: readonly any[]): {
   key: string | null;
-  text: string;
+  messages: string[];
 } {
   let lastUserIdx = -1;
   for (let i = events.length - 1; i >= 0; i--) {
@@ -419,13 +423,14 @@ function collectAssistantReply(events: readonly any[]): {
     const userBlocks = Array.isArray(userMsg?.content) ? userMsg.content : [];
     for (const block of userBlocks) {
       if (block?.type === "text" && typeof block.text === "string" && block.text.trimStart().startsWith(REPAIR_MARKER)) {
-        return { key: null, text: "" };
+        return { key: null, messages: [] };
       }
     }
   }
 
-  const parts: string[] = [];
+  const messages: string[] = [];
   let lastId = "";
+  let totalLen = 0;
   for (let i = lastUserIdx + 1; i < events.length; i++) {
     const ev = events[i];
     if (ev?.type !== "assistant/message") continue;
@@ -433,16 +438,21 @@ function collectAssistantReply(events: readonly any[]): {
     if (!msg) continue;
     lastId = typeof msg.id === "string" ? msg.id : String(i);
     const blocks = Array.isArray(msg.content) ? msg.content : [];
+    const msgParts: string[] = [];
     for (const block of blocks) {
       if (block?.type === "text" && typeof block.text === "string" && block.text.length > 0) {
-        parts.push(block.text);
+        msgParts.push(block.text);
       }
     }
+    if (msgParts.length > 0) {
+      const joined = msgParts.join("\n\n");
+      messages.push(joined);
+      totalLen += joined.length;
+    }
   }
-  const text = parts.join("\n\n");
   return {
-    key: lastId ? `${lastId}:${text.length}` : null,
-    text,
+    key: lastId && messages.length > 0 ? `${lastId}:${totalLen}` : null,
+    messages,
   };
 }
 
@@ -584,23 +594,27 @@ export function apply(ctx: Context, config: unknown): void {
       const disposeListener = scope.on?.(
         "session/event",
         async (session: any, event: any) => {
-          if (!store.read().autoRepair) return;
+          const settings = store.read();
+          if (!settings.autoInstructions || !settings.autoRepair) return;
           if (event?.type !== "turn/end") return;
           if (event?.data?.reason?.kind !== "completed") return;
           if (!session?.id || session?.header?.parentSession) return;
 
           const events = session.snapshotEvents?.();
           if (!Array.isArray(events) || events.length === 0) return;
-          const { key, text } = collectAssistantReply(events);
-          if (!key || !text) return;
+          const { key, messages } = collectAssistantReply(events);
+          if (!key || messages.length === 0) return;
 
           const dedupeKey = `${session.id}:${key}`;
           if (repairedKeys.has(dedupeKey)) return;
-          if (findFences(text.split("\n")).filter((f) => f.language === "ui" && f.closed).length === 0) {
+          const hasClosedUiBlock = messages.some(
+            (msg) => findFences(msg.split("\n")).filter((f) => f.language === "ui" && f.closed).length > 0,
+          );
+          if (!hasClosedUiBlock) {
             return;
           }
 
-          const prompt = await repairRequest(text, (request) =>
+          const prompt = await repairRequest(messages, (request) =>
             loadAgentFile(bridge, session.id, request.path, request),
           );
           if (!prompt) return;

@@ -18,6 +18,7 @@ export function defineRpc<I extends z.ZodTypeAny, O extends z.ZodTypeAny>(def: {
 import type { EnvironmentDetailResult } from "./core/environments";
 import {
   MAX_PATH_FILTERS,
+  MAX_PULL_REQUEST_TARGET,
   MAX_THREAD_IDS,
   type ChangesResult,
   type CommitsResult,
@@ -215,7 +216,7 @@ export const projectCommitsRpc = defineRpc({
 
 export const projectPullRequestRpc = defineRpc({
   name: "genui.project_pull_request",
-  input: z.object({ agentId: agentIdSchema }),
+  input: z.object({ agentId: agentIdSchema, target: z.string().max(MAX_PULL_REQUEST_TARGET).nullish() }),
   output: z.custom<PullRequestResult>(),
 });
 
@@ -257,6 +258,7 @@ export const settingsGetRpc = defineRpc({
     autoRepair: z.boolean(),
     webLookups: z.boolean(),
     extraFolders: z.string(),
+    sidebarItem: z.boolean(),
   }),
 });
 
@@ -267,12 +269,14 @@ export const settingsSaveRpc = defineRpc({
     autoRepair: z.boolean().optional(),
     webLookups: z.boolean().optional(),
     extraFolders: z.string().optional(),
+    sidebarItem: z.boolean().optional(),
   }),
   output: z.object({
     autoInstructions: z.boolean(),
     autoRepair: z.boolean(),
     webLookups: z.boolean(),
     extraFolders: z.string(),
+    sidebarItem: z.boolean(),
   }),
 });
 

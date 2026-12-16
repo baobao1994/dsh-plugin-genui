@@ -5,7 +5,7 @@ import { AppBlockView, SpecBlockView } from "../../client/live-ui";
 import { GalleryScreen } from "../../client/gallery";
 import { clearQueue, setQueued, useReplyQueue } from "../../client/reply-queue";
 import { GenUiSettingsScreen } from "../../client/settings";
-import { Icon, ToastOverlay } from "../client/compat/paseo-shim";
+import { fetchGenUiSettings, Icon, subscribeGenUiSettings, ToastOverlay } from "../client/compat/paseo-shim";
 import { Pressable, StyleSheet, Text, View } from "../client/compat/rn-web";
 import { useDshTheme } from "../client/compat/theme";
 import { fileAddressFor } from "./file-address";
@@ -114,7 +114,7 @@ export function apply(ctx: CordisContext): void {
   const sendPromptToSession = async (sessionId: string, text: string): Promise<void> => {
     const binding = sessionsSvc?.binding?.(sessionId);
     if (binding?.session?.prompt) {
-      await binding.session.prompt([{ type: "text", text }], "queue");
+      await binding.session.prompt([{ type: "text", text }], "steer");
     }
   };
 
@@ -604,17 +604,49 @@ export function apply(ctx: CordisContext): void {
     );
   }
 
-  anyCtx.slots.inject("sidebar.panellist", () =>
-    anyCtx.slots.register(
-      {
-        name: "sidebar.panellist",
-        id: "genui-gallery",
-        order: 30,
-        label: () => "Gen-UI 组件画廊",
-      },
-      GalleryPanelIcon,
-    ),
-  );
+  anyCtx.slots.inject("sidebar.panellist", () => {
+    let disposeSidebarEntry: (() => void) | undefined;
+
+    const syncSidebarEntry = (visible: boolean) => {
+      if (visible) {
+        if (!disposeSidebarEntry) {
+          const off = anyCtx.slots.register(
+            {
+              name: "sidebar.panellist",
+              id: "genui-gallery",
+              order: 30,
+              label: () => "Gen-UI 组件画廊",
+            },
+            GalleryPanelIcon,
+          );
+          disposeSidebarEntry = typeof off === "function" ? off : () => undefined;
+        }
+        return;
+      }
+      if (disposeSidebarEntry) {
+        const prev = disposeSidebarEntry;
+        disposeSidebarEntry = undefined;
+        try {
+          prev();
+        } catch {
+          // ignore dispose failure
+        }
+      }
+    };
+
+    syncSidebarEntry(true);
+    const unsubscribeSettings = subscribeGenUiSettings((settings) => {
+      syncSidebarEntry(settings.sidebarItem !== false);
+    });
+    void fetchGenUiSettings()
+      .then((settings) => syncSidebarEntry(settings.sidebarItem !== false))
+      .catch(() => undefined);
+
+    return () => {
+      unsubscribeSettings();
+      syncSidebarEntry(false);
+    };
+  });
 
   anyCtx.slots.inject("main", () =>
     anyCtx.slots.register(

@@ -6,3 +6,4 @@
         autoRepair: true
         webLookups: true
         extraFolders: ''
+        sidebarItem: true

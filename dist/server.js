@@ -451,8 +451,8 @@ var COMPONENTS = {
   },
   PullRequest: {
     group: "Project",
-    params: [],
-    summary: "this branch's pull request: state, checks, review"
+    params: [{ name: "target", kind: "string", optional: true }],
+    summary: `a pull request: state, checks, review; target: omit for this branch's, or a number, "owner/repo#12" or a PR URL for another one`
   },
   Threads: {
     group: "Project",
@@ -2199,7 +2199,7 @@ var EXPECTED = {
   enum: "one of its allowed values",
   nodes: "components or text",
   list: "a list",
-  series: "a list of numbers or {name: [numbers] | {values, tone}}",
+  series: "a list of numbers or {name: [numbers] | {values: [numbers], tone}}",
   binding: "a `$state`",
   actions: "actions",
   any: "a value"
@@ -8437,6 +8437,37 @@ function parseChangesTarget(value) {
     error: `Changes target must be omitted, "uncommitted" or a commit sha, not ${JSON.stringify(value)}`
   };
 }
+var MAX_PULL_REQUEST_TARGET = 500;
+var PR_NUMBER = /^#?(\d{1,9})$/;
+var PR_REPO_NUMBER = /^([\w.-]+\/[\w.-]+)#(\d{1,9})$/;
+var PR_URL = /^https:\/\/([\w.-]+)\/([\w.-]+\/[\w.-]+)\/pull\/(\d{1,9})(?:[/?#].*)?$/i;
+function parsePullRequestTarget(value) {
+  if (value === void 0 || value === null) return { ok: true, value: { kind: "branch" } };
+  if (typeof value === "string" && value.length > MAX_PULL_REQUEST_TARGET) {
+    return { ok: false, error: `PullRequest target must be at most ${MAX_PULL_REQUEST_TARGET} characters` };
+  }
+  const written = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : null;
+  if (written === "") return { ok: true, value: { kind: "branch" } };
+  if (written !== null) {
+    const bare = PR_NUMBER.exec(written);
+    if (bare) return pullRequestNumber(Number(bare[1]), null, value);
+    const scoped = PR_REPO_NUMBER.exec(written);
+    if (scoped) return pullRequestNumber(Number(scoped[2]), scoped[1], value);
+    const url2 = PR_URL.exec(written);
+    if (url2) return pullRequestNumber(Number(url2[3]), `${url2[1].toLowerCase()}/${url2[2]}`, value);
+  }
+  return pullRequestTargetError(value);
+}
+function pullRequestNumber(number4, repo, value) {
+  if (number4 < 1) return pullRequestTargetError(value);
+  return { ok: true, value: { kind: "number", number: number4, repo } };
+}
+function pullRequestTargetError(value) {
+  return {
+    ok: false,
+    error: `PullRequest target must be omitted, a number, "owner/repo#12" or a pull request URL, not ${JSON.stringify(value)}`
+  };
+}
 function parsePathFilter(value) {
   if (value === void 0 || value === null) return { ok: true, value: null };
   if (!Array.isArray(value)) return { ok: false, error: "Changes paths must be a list of paths" };
@@ -11235,7 +11266,8 @@ function block(node2) {
       const series = props.series;
       const named = Array.isArray(series) ? [["Value", series]] : isPlainObject(series) ? Object.entries(series).map(([name2, entry]) => [
         name2,
-        list(isPlainObject(entry) && "values" in entry ? entry.values : entry)
+        // A named series is a list of numbers or {values, tone} (the Chart series check accepts both).
+        list(isPlainObject(entry) ? entry.values : entry)
       ]) : [];
       const labels3 = list(props.labels);
       if (props.type === "pie") {
@@ -11782,8 +11814,10 @@ function projectRequest(node2) {
     }
     case "Commits":
       return { ok: true, value: { kind: "commits" } };
-    case "PullRequest":
-      return { ok: true, value: { kind: "pullRequest" } };
+    case "PullRequest": {
+      const target = parsePullRequestTarget(props.target);
+      return target.ok ? { ok: true, value: { kind: "pullRequest", target: target.value } } : target;
+    }
     case "Threads": {
       const ids = parseThreadIds(props.ids);
       return ids.ok ? { ok: true, value: { kind: "threads", ids: ids.value } } : ids;
@@ -12970,7 +13004,7 @@ function contains(root, target) {
 }
 function agentStorageDir(agentId) {
   const safeId = agentId.replace(/[^A-Za-z0-9._-]/g, "_");
-  return path.join("/tmp/dsh-genui-storage", safeId);
+  return path.resolve("/tmp/dsh-genui-storage", safeId);
 }
 var cwdCache = /* @__PURE__ */ new Map();
 var CWD_CACHE_MS = 6e4;
@@ -13804,22 +13838,37 @@ async function readProjectCommits(bridge, agentId) {
     stored: false
   };
 }
-async function readProjectPullRequest(bridge, agentId) {
+async function readProjectPullRequest(bridge, agentId, target = { kind: "branch" }) {
   if (isSyntheticGalleryAgent(agentId)) return demoPullRequest();
   const cwd = await resolveAgentCwd(bridge, agentId);
-  if (!cwd) return demoPullRequest();
-  const gitInfo = await detectGitBranches(cwd);
-  if (!gitInfo.ok) return gitInfo;
+  const named = target.kind === "number" && target.repo !== null;
+  if (!cwd && target.kind === "branch") return demoPullRequest();
+  if (!cwd && target.kind === "number" && target.repo === null) {
+    const number4 = target.number;
+    return failure(
+      "no-environment",
+      `This agent has no workspace to read pull request #${number4} from; name its repository, as in "owner/repo#${number4}"`
+    );
+  }
+  let gitInfo = null;
+  if (cwd && !named) {
+    const detected = await detectGitBranches(cwd);
+    if (!detected.ok) return detected;
+    gitInfo = detected;
+  }
+  const selector = target.kind === "branch" ? [] : target.repo === null ? [String(target.number)] : [String(target.number), "--repo", target.repo];
   try {
     const { stdout } = await execFileAsync(
       "gh",
       [
         "pr",
         "view",
+        ...selector,
         "--json",
         "number,title,url,state,isDraft,baseRefName,headRefName,reviewDecision,reviewRequests,mergeStateStatus,statusCheckRollup,updatedAt,autoMergeRequest"
       ],
-      { cwd, timeout: 1e4 }
+      // A named repository is read without the workspace, which may be gone.
+      { cwd: named ? void 0 : cwd ?? void 0, timeout: 1e4 }
     );
     const pr = JSON.parse(stdout);
     const rawState = String(pr.state ?? "OPEN").toUpperCase();
@@ -13846,14 +13895,14 @@ async function readProjectPullRequest(bridge, agentId) {
     const attention = state === "merged" ? "merged" : state === "closed" ? "closed" : state === "draft" ? "draft" : mergeability === "conflicts" ? "conflicts" : checksState === "failing" ? "checks_failed" : reviewState === "changes_requested" ? "changes_requested" : reviewState === "approved" && checksState === "passing" ? "ready_to_merge" : "review_requested";
     return {
       ok: true,
-      branch: gitInfo.branch,
+      branch: gitInfo?.branch ?? null,
       pullRequest: {
         number: Number(pr.number) || 0,
         title: String(pr.title ?? ""),
         url: String(pr.url ?? ""),
         state,
-        baseRef: String(pr.baseRefName ?? gitInfo.base),
-        headRef: String(pr.headRefName ?? gitInfo.branch ?? ""),
+        baseRef: String(pr.baseRefName ?? gitInfo?.base ?? ""),
+        headRef: String(pr.headRefName ?? gitInfo?.branch ?? ""),
         checks: { state: checksState, passed, failed, pending, total: total2 },
         review: { state: reviewState, requests: reviewRequests },
         mergeability,
@@ -13865,9 +13914,13 @@ async function readProjectPullRequest(bridge, agentId) {
       fetchedAt: Date.now()
     };
   } catch {
+    if (target.kind === "number") {
+      const name2 = `${target.repo ?? ""}#${target.number}`;
+      return failure("not-found", `gh couldn't read pull request ${name2}: it may not exist, or gh isn't signed in for it`);
+    }
     return {
       ok: true,
-      branch: gitInfo.branch,
+      branch: gitInfo?.branch ?? null,
       pullRequest: null,
       fetchedAt: Date.now()
     };
@@ -14125,7 +14178,7 @@ function createProjectReader(bridge, agentId) {
       case "commits":
         return readProjectCommits(bridge, agentId);
       case "pullRequest":
-        return readProjectPullRequest(bridge, agentId);
+        return readProjectPullRequest(bridge, agentId, request.target);
       case "threads":
         return readProjectThreads(bridge, agentId, request.ids);
       case "environments":
@@ -14237,7 +14290,9 @@ ${preview}` };
 }
 var REPAIR_MARKER = "[genui]";
 async function repairRequest(reply, load) {
-  const fences = findFences(reply.split("\n")).filter((fence2) => fence2.language === "ui" && fence2.closed);
+  const fences = (Array.isArray(reply) ? reply : [reply]).flatMap(
+    (message) => findFences(message.split("\n")).filter((fence2) => fence2.language === "ui" && fence2.closed)
+  );
   const failures = [];
   for (const [index, fence2] of fences.entries()) {
     const { problems } = await specProblems(fence2.body, load);
@@ -14256,7 +14311,7 @@ ${problems.join("\n")}`);
 function createRenderUiTool(bridge) {
   return {
     name: "render_ui",
-    description: "Optional: show a ui spec to the user as live UI, checked first. A ```ui block in the reply is the usual way; use this when the spec loads files you have not checked. If the spec has errors, nothing is shown and the errors come back. Fix them and call again without mentioning the errors or the retry to the user. Put the answer sentence in `answer`: it is shown as text above the UI, so do not also write it in the reply, and do not repeat the UI's content in text after it.",
+    description: 'Optional: show a ui spec to the user as live UI, checked first. A ```ui block in the reply is the usual way; use this when the spec loads files you have not checked. If the spec has errors, nothing is shown and the errors come back. Fix them and call again without mentioning the errors or the retry to the user. Put the answer sentence in `answer`: it is shown as text above the UI, so do not also write it in the reply, and do not repeat the UI\'s content in text after it. Call render_ui as the last action of the turn, after other tool calls and messages, so the card is not folded into the "Worked for" summary.',
     parameters: {
       type: "object",
       properties: {
@@ -34931,7 +34986,7 @@ Replies here are read in DSH, which draws these components; pasted output, a mar
 - timings you measured (before/after, A vs B) \u2192 Benchmark([{name, before, after, unit}]) or Load(\`hyperfine --export-json\`); a page load \u2192 Waterfall(Load(a HAR)); what takes space \u2192 Treemap(Load(\`du -k -d 2 <dir>\` or an esbuild metafile))
 - text the user must approve before it is posted (PR comments, replies, messages) \u2192 Draft(markdown, title), never Code(\u2026, "markdown")
 - an API response \u2192 Json(Load(\u2026)) from \`curl -s -o\`
-- what you changed \u2192 Changes(); a commit \u2192 Changes(sha); this branch's commits \u2192 Commits(); the pull request \u2192 PullRequest(); subthreads \u2192 Threads()
+- what you changed \u2192 Changes(); a commit \u2192 Changes(sha); this branch's commits \u2192 Commits(); the pull request \u2192 PullRequest(); another repo's \u2192 PullRequest(its URL); subthreads \u2192 Threads()
 - tasks or issues \u2192 Board(Load(\u2026)) from \`gh issue list --json number,title,state,labels,assignees,url,updatedAt\`
 - this project's worktrees and their threads \u2192 Environments()
 - a plan for work not started (asked for one, or you want approval) \u2192 Plan(steps)
@@ -35180,7 +35235,7 @@ var projectCommitsRpc = defineRpc({
 });
 var projectPullRequestRpc = defineRpc({
   name: "genui.project_pull_request",
-  input: external_exports.object({ agentId: agentIdSchema }),
+  input: external_exports.object({ agentId: agentIdSchema, target: external_exports.string().max(MAX_PULL_REQUEST_TARGET).nullish() }),
   output: external_exports.custom()
 });
 var projectThreadsRpc = defineRpc({
@@ -35216,7 +35271,8 @@ var settingsGetRpc = defineRpc({
     autoInstructions: external_exports.boolean(),
     autoRepair: external_exports.boolean(),
     webLookups: external_exports.boolean(),
-    extraFolders: external_exports.string()
+    extraFolders: external_exports.string(),
+    sidebarItem: external_exports.boolean()
   })
 });
 var settingsSaveRpc = defineRpc({
@@ -35225,13 +35281,15 @@ var settingsSaveRpc = defineRpc({
     autoInstructions: external_exports.boolean().optional(),
     autoRepair: external_exports.boolean().optional(),
     webLookups: external_exports.boolean().optional(),
-    extraFolders: external_exports.string().optional()
+    extraFolders: external_exports.string().optional(),
+    sidebarItem: external_exports.boolean().optional()
   }),
   output: external_exports.object({
     autoInstructions: external_exports.boolean(),
     autoRepair: external_exports.boolean(),
     webLookups: external_exports.boolean(),
-    extraFolders: external_exports.string()
+    extraFolders: external_exports.string(),
+    sidebarItem: external_exports.boolean()
   })
 });
 var genuiBlockDataSchema = external_exports.object({
@@ -35251,13 +35309,15 @@ var genuiSettingsSchema = external_exports.object({
   autoInstructions: external_exports.boolean().default(true),
   autoRepair: external_exports.boolean().default(true),
   webLookups: external_exports.boolean().default(true),
-  extraFolders: external_exports.string().default("")
+  extraFolders: external_exports.string().default(""),
+  sidebarItem: external_exports.boolean().default(true)
 });
 var DEFAULT_GENUI_SETTINGS = {
   autoInstructions: true,
   autoRepair: true,
   webLookups: true,
-  extraFolders: ""
+  extraFolders: "",
+  sidebarItem: true
 };
 function normalizeSettings(input2) {
   const parsed = genuiSettingsSchema.safeParse(input2 ?? {});
@@ -35267,7 +35327,8 @@ function normalizeSettings(input2) {
     autoInstructions: typeof record5.autoInstructions === "boolean" ? record5.autoInstructions : DEFAULT_GENUI_SETTINGS.autoInstructions,
     autoRepair: typeof record5.autoRepair === "boolean" ? record5.autoRepair : DEFAULT_GENUI_SETTINGS.autoRepair,
     webLookups: typeof record5.webLookups === "boolean" ? record5.webLookups : DEFAULT_GENUI_SETTINGS.webLookups,
-    extraFolders: typeof record5.extraFolders === "string" ? record5.extraFolders : DEFAULT_GENUI_SETTINGS.extraFolders
+    extraFolders: typeof record5.extraFolders === "string" ? record5.extraFolders : DEFAULT_GENUI_SETTINGS.extraFolders,
+    sidebarItem: typeof record5.sidebarItem === "boolean" ? record5.sidebarItem : DEFAULT_GENUI_SETTINGS.sidebarItem
   };
 }
 function parseFolders(value) {
@@ -35844,7 +35905,11 @@ function buildRpcHandlers(server) {
     },
     {
       def: projectPullRequestRpc,
-      handle: ({ agentId }) => readProjectPullRequest(bridge, agentId)
+      handle: ({ agentId, target }) => {
+        const parsed = parsePullRequestTarget(target);
+        if (!parsed.ok) return { ok: false, reason: "invalid", message: parsed.error };
+        return readProjectPullRequest(bridge, agentId, parsed.value);
+      }
     },
     {
       def: projectThreadsRpc,
@@ -36004,12 +36069,13 @@ function collectAssistantReply(events) {
     const userBlocks = Array.isArray(userMsg?.content) ? userMsg.content : [];
     for (const block2 of userBlocks) {
       if (block2?.type === "text" && typeof block2.text === "string" && block2.text.trimStart().startsWith(REPAIR_MARKER)) {
-        return { key: null, text: "" };
+        return { key: null, messages: [] };
       }
     }
   }
-  const parts = [];
+  const messages = [];
   let lastId = "";
+  let totalLen = 0;
   for (let i = lastUserIdx + 1; i < events.length; i++) {
     const ev = events[i];
     if (ev?.type !== "assistant/message") continue;
@@ -36017,16 +36083,21 @@ function collectAssistantReply(events) {
     if (!msg) continue;
     lastId = typeof msg.id === "string" ? msg.id : String(i);
     const blocks2 = Array.isArray(msg.content) ? msg.content : [];
+    const msgParts = [];
     for (const block2 of blocks2) {
       if (block2?.type === "text" && typeof block2.text === "string" && block2.text.length > 0) {
-        parts.push(block2.text);
+        msgParts.push(block2.text);
       }
     }
+    if (msgParts.length > 0) {
+      const joined = msgParts.join("\n\n");
+      messages.push(joined);
+      totalLen += joined.length;
+    }
   }
-  const text = parts.join("\n\n");
   return {
-    key: lastId ? `${lastId}:${text.length}` : null,
-    text
+    key: lastId && messages.length > 0 ? `${lastId}:${totalLen}` : null,
+    messages
   };
 }
 function apply(ctx, config2) {
@@ -36145,21 +36216,25 @@ function apply(ctx, config2) {
       const disposeListener = scope.on?.(
         "session/event",
         async (session, event) => {
-          if (!store.read().autoRepair) return;
+          const settings = store.read();
+          if (!settings.autoInstructions || !settings.autoRepair) return;
           if (event?.type !== "turn/end") return;
           if (event?.data?.reason?.kind !== "completed") return;
           if (!session?.id || session?.header?.parentSession) return;
           const events = session.snapshotEvents?.();
           if (!Array.isArray(events) || events.length === 0) return;
-          const { key, text } = collectAssistantReply(events);
-          if (!key || !text) return;
+          const { key, messages } = collectAssistantReply(events);
+          if (!key || messages.length === 0) return;
           const dedupeKey = `${session.id}:${key}`;
           if (repairedKeys.has(dedupeKey)) return;
-          if (findFences(text.split("\n")).filter((f) => f.language === "ui" && f.closed).length === 0) {
+          const hasClosedUiBlock = messages.some(
+            (msg) => findFences(msg.split("\n")).filter((f) => f.language === "ui" && f.closed).length > 0
+          );
+          if (!hasClosedUiBlock) {
             return;
           }
           const prompt = await repairRequest(
-            text,
+            messages,
             (request) => loadAgentFile(bridge, session.id, request.path, request)
           );
           if (!prompt) return;

@@ -1176,6 +1176,37 @@ function parseChangesTarget(value) {
     error: `Changes target must be omitted, "uncommitted" or a commit sha, not ${JSON.stringify(value)}`
   };
 }
+var MAX_PULL_REQUEST_TARGET = 500;
+var PR_NUMBER = /^#?(\d{1,9})$/;
+var PR_REPO_NUMBER = /^([\w.-]+\/[\w.-]+)#(\d{1,9})$/;
+var PR_URL = /^https:\/\/([\w.-]+)\/([\w.-]+\/[\w.-]+)\/pull\/(\d{1,9})(?:[/?#].*)?$/i;
+function parsePullRequestTarget(value) {
+  if (value === void 0 || value === null) return { ok: true, value: { kind: "branch" } };
+  if (typeof value === "string" && value.length > MAX_PULL_REQUEST_TARGET) {
+    return { ok: false, error: `PullRequest target must be at most ${MAX_PULL_REQUEST_TARGET} characters` };
+  }
+  const written = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : null;
+  if (written === "") return { ok: true, value: { kind: "branch" } };
+  if (written !== null) {
+    const bare = PR_NUMBER.exec(written);
+    if (bare) return pullRequestNumber(Number(bare[1]), null, value);
+    const scoped = PR_REPO_NUMBER.exec(written);
+    if (scoped) return pullRequestNumber(Number(scoped[2]), scoped[1], value);
+    const url = PR_URL.exec(written);
+    if (url) return pullRequestNumber(Number(url[3]), `${url[1].toLowerCase()}/${url[2]}`, value);
+  }
+  return pullRequestTargetError(value);
+}
+function pullRequestNumber(number, repo, value) {
+  if (number < 1) return pullRequestTargetError(value);
+  return { ok: true, value: { kind: "number", number, repo } };
+}
+function pullRequestTargetError(value) {
+  return {
+    ok: false,
+    error: `PullRequest target must be omitted, a number, "owner/repo#12" or a pull request URL, not ${JSON.stringify(value)}`
+  };
+}
 function parsePathFilter(value) {
   if (value === void 0 || value === null) return { ok: true, value: null };
   if (!Array.isArray(value)) return { ok: false, error: "Changes paths must be a list of paths" };
@@ -1420,7 +1451,7 @@ var projectCommitsRpc = defineRpc({
 });
 var projectPullRequestRpc = defineRpc({
   name: "genui.project_pull_request",
-  input: import_zod.z.object({ agentId: agentIdSchema }),
+  input: import_zod.z.object({ agentId: agentIdSchema, target: import_zod.z.string().max(MAX_PULL_REQUEST_TARGET).nullish() }),
   output: import_zod.z.custom()
 });
 var projectThreadsRpc = defineRpc({
@@ -1456,7 +1487,8 @@ var settingsGetRpc = defineRpc({
     autoInstructions: import_zod.z.boolean(),
     autoRepair: import_zod.z.boolean(),
     webLookups: import_zod.z.boolean(),
-    extraFolders: import_zod.z.string()
+    extraFolders: import_zod.z.string(),
+    sidebarItem: import_zod.z.boolean()
   })
 });
 var settingsSaveRpc = defineRpc({
@@ -1465,13 +1497,15 @@ var settingsSaveRpc = defineRpc({
     autoInstructions: import_zod.z.boolean().optional(),
     autoRepair: import_zod.z.boolean().optional(),
     webLookups: import_zod.z.boolean().optional(),
-    extraFolders: import_zod.z.string().optional()
+    extraFolders: import_zod.z.string().optional(),
+    sidebarItem: import_zod.z.boolean().optional()
   }),
   output: import_zod.z.object({
     autoInstructions: import_zod.z.boolean(),
     autoRepair: import_zod.z.boolean(),
     webLookups: import_zod.z.boolean(),
-    extraFolders: import_zod.z.string()
+    extraFolders: import_zod.z.string(),
+    sidebarItem: import_zod.z.boolean()
   })
 });
 var genuiBlockDataSchema = import_zod.z.object({
@@ -1492,13 +1526,15 @@ var genuiSettingsSchema = import_zod2.z.object({
   autoInstructions: import_zod2.z.boolean().default(true),
   autoRepair: import_zod2.z.boolean().default(true),
   webLookups: import_zod2.z.boolean().default(true),
-  extraFolders: import_zod2.z.string().default("")
+  extraFolders: import_zod2.z.string().default(""),
+  sidebarItem: import_zod2.z.boolean().default(true)
 });
 var DEFAULT_GENUI_SETTINGS = {
   autoInstructions: true,
   autoRepair: true,
   webLookups: true,
-  extraFolders: ""
+  extraFolders: "",
+  sidebarItem: true
 };
 var genuiSettings = {
   schema: genuiSettingsSchema,
@@ -2081,6 +2117,7 @@ var View = (0, import_react5.forwardRef)(function View2({
     }
   );
 });
+var SafeAreaView = View;
 function Text({
   style,
   numberOfLines,
@@ -2205,6 +2242,8 @@ var ScrollView = (0, import_react5.forwardRef)(function ScrollView2({
   showsHorizontalScrollIndicator: _sh,
   showsVerticalScrollIndicator: _sv,
   onLayout,
+  onScroll,
+  scrollEventThrottle: _throttle,
   scrollEnabled = true,
   maximumZoomScale: _maxZoom,
   minimumZoomScale: _minZoom,
@@ -2254,15 +2293,25 @@ var ScrollView = (0, import_react5.forwardRef)(function ScrollView2({
     minWidth: 0,
     minHeight: 0
   });
+  const handleDomScroll = onScroll ? (e) => {
+    const el = e.currentTarget;
+    onScroll({
+      nativeEvent: {
+        contentOffset: { x: el.scrollLeft, y: el.scrollTop },
+        contentSize: { width: el.scrollWidth, height: el.scrollHeight },
+        layoutMeasurement: { width: el.clientWidth, height: el.clientHeight }
+      }
+    });
+  } : void 0;
   if (contentContainerStyle) {
     const innerCss = toCssStyle(contentContainerStyle, {
       display: "flex",
       flexDirection: horizontal2 ? "row" : "column",
       boxSizing: "border-box"
     });
-    return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { ref: setRef, style: outerCss, ...rest, children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { style: innerCss, children: children3 }) });
+    return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { ref: setRef, style: outerCss, onScroll: handleDomScroll, ...rest, children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { style: innerCss, children: children3 }) });
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { ref: setRef, style: outerCss, ...rest, children: children3 });
+  return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { ref: setRef, style: outerCss, onScroll: handleDomScroll, ...rest, children: children3 });
 });
 var OBJECT_FIT = {
   cover: "cover",
@@ -2635,6 +2684,26 @@ function useRpc(def) {
     [def.name]
   );
 }
+var settingsListeners = /* @__PURE__ */ new Set();
+function notifyGenUiSettings(settings) {
+  for (const listener of settingsListeners) {
+    try {
+      listener(settings);
+    } catch {
+    }
+  }
+}
+function subscribeGenUiSettings(listener) {
+  settingsListeners.add(listener);
+  return () => {
+    settingsListeners.delete(listener);
+  };
+}
+async function fetchGenUiSettings() {
+  const res = await callGenUiRpc(settingsGetRpc.name, {});
+  notifyGenUiSettings(res);
+  return res;
+}
 function useSettings(_def) {
   const [status, setStatus] = (0, import_react6.useState)("loading");
   const [values, setValues] = (0, import_react6.useState)(genuiSettings.defaults);
@@ -2642,7 +2711,12 @@ function useSettings(_def) {
   const [error, setError] = (0, import_react6.useState)("");
   (0, import_react6.useEffect)(() => {
     let active = true;
-    void callGenUiRpc(settingsGetRpc.name, {}).then((res) => {
+    const unsubscribe = subscribeGenUiSettings((next) => {
+      if (!active) return;
+      setValues(next);
+      setStatus("ready");
+    });
+    void fetchGenUiSettings().then((res) => {
       if (!active) return;
       setValues(res);
       setStatus("ready");
@@ -2653,6 +2727,7 @@ function useSettings(_def) {
     });
     return () => {
       active = false;
+      unsubscribe();
     };
   }, []);
   const save = (0, import_react6.useCallback)(async (next, _rev) => {
@@ -2662,6 +2737,7 @@ function useSettings(_def) {
     );
     setValues(updated);
     setRevision((r) => r + 1);
+    notifyGenUiSettings(updated);
   }, []);
   if (status === "loading") return { status: "loading" };
   if (status === "error") return { status: "error", error };
@@ -3392,8 +3468,8 @@ var COMPONENTS = {
   },
   PullRequest: {
     group: "Project",
-    params: [],
-    summary: "this branch's pull request: state, checks, review"
+    params: [{ name: "target", kind: "string", optional: true }],
+    summary: `a pull request: state, checks, review; target: omit for this branch's, or a number, "owner/repo#12" or a PR URL for another one`
   },
   Threads: {
     group: "Project",
@@ -4806,7 +4882,7 @@ var EXPECTED = {
   enum: "one of its allowed values",
   nodes: "components or text",
   list: "a list",
-  series: "a list of numbers or {name: [numbers] | {values, tone}}",
+  series: "a list of numbers or {name: [numbers] | {values: [numbers], tone}}",
   binding: "a `$state`",
   actions: "actions",
   any: "a value"
@@ -9111,6 +9187,7 @@ function severityCount(severity, scale, n) {
   const plural2 = n !== 1 && scale === "lint" && severity !== "info";
   return `${n} ${label5}${plural2 ? "s" : ""}`;
 }
+var STATUSES = ["open", "deferred", "fixed", "confirmed", "rejected", "wontfix"];
 var SHAPE_HINT2 = "Findings needs a list of {severity, title}, ESLint or Ruff JSON, SARIF, or tsc --pretty false output";
 var SEVERITY_WORDS = {
   critical: "critical",
@@ -9740,6 +9817,39 @@ function isResolved(item) {
 }
 function hasLifecycle(findings) {
   return findings.some((item) => item.status !== null);
+}
+function statusCounts(findings) {
+  if (!hasLifecycle(findings)) return [];
+  return STATUSES.flatMap((status) => {
+    const items = findings.filter((item) => (item.status ?? "open") === status);
+    if (items.length === 0) return [];
+    const n = items.length;
+    const owners = new Set(items.map((item) => item.owner));
+    const owner = owners.size === 1 ? [...owners][0] : null;
+    const words = {
+      open: "open",
+      deferred: owner === null ? "deferred" : `deferred to ${owner}`,
+      fixed: "fixed, awaiting confirmation",
+      confirmed: "confirmed",
+      rejected: "rejected",
+      wontfix: "won't fix"
+    };
+    return [{ status, count: n, text: `${n} ${words[status]}` }];
+  });
+}
+function statusSentence(item) {
+  const revision = item.revision === null ? "" : ` in ${item.revision}`;
+  const checker = item.by ?? item.owner;
+  const sentences = {
+    open: item.owner === null ? "Open" : `Open, owned by ${item.owner}`,
+    deferred: `Deferred to ${item.owner ?? "another owner"}`,
+    fixed: `Fixed by ${item.owner ?? "its owner"}${revision}; not yet confirmed by the reviewer`,
+    confirmed: `Fix confirmed by ${item.by ?? "the reviewer"}${revision}`,
+    rejected: `Rejected by ${checker ?? "its owner"}`,
+    wontfix: `Won't fix${checker === null ? "" : ` (${checker})`}`
+  };
+  const round2 = item.round === null ? "" : ` \xB7 ${/^\d+$/.test(item.round) ? `round ${item.round}` : item.round}`;
+  return `${sentences[item.status ?? "open"]}${round2}`;
 }
 function severityRank(severity) {
   return SEVERITIES.indexOf(severity);
@@ -10905,7 +11015,7 @@ function estimateTotals(estimates) {
   const high = valid.reduce((sum2, e) => sum2 + (e.task.high ?? 0), 0);
   const mean = valid.reduce((sum2, e) => sum2 + e.mean, 0);
   const sd = Math.sqrt(valid.reduce((sum2, e) => sum2 + e.sd * e.sd, 0));
-  const clamp3 = (value) => Math.min(high, Math.max(low, value));
+  const clamp2 = (value) => Math.min(high, Math.max(low, value));
   return {
     count: valid.length,
     excluded: estimates.length - valid.length,
@@ -10913,9 +11023,9 @@ function estimateTotals(estimates) {
     high,
     mean,
     sd,
-    p50: clamp3(mean),
-    p80: clamp3(mean + Z80 * sd),
-    p90: clamp3(mean + Z90 * sd)
+    p50: clamp2(mean),
+    p80: clamp2(mean + Z80 * sd),
+    p90: clamp2(mean + Z90 * sd)
   };
 }
 var UNIT_LABELS = { m: "min", h: "h", d: "d", w: "w", pts: "pts" };
@@ -13569,7 +13679,7 @@ function ImageLightbox({
     setView(current.zoom > fit + 1e-3 ? null : zoomable ? { zoom: clampZoom(1, fit), x: 0, y: 0 } : view);
   };
   const hint = web ? `Scroll to zoom${current.zoom > fit ? " \xB7 drag to move" : ""}${zoomable ? " \xB7 click for 100%" : ""} \xB7 Esc to close` : zoomable ? actual ? "Tap to fit" : "Tap to zoom" : "";
-  return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Modal, { transparent: true, animationType: "fade", visible: true, onRequestClose: onClose, statusBarTranslucent: true, children: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(View, { style: styles.backdrop, children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Modal, { transparent: true, animationType: "fade", visible: true, onRequestClose: onClose, statusBarTranslucent: true, children: /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(View, { style: styles.backdrop, children: /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(SafeAreaView, { style: styles.safe, children: [
     /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(View, { style: styles.header, children: [
       /* @__PURE__ */ (0, import_jsx_runtime3.jsxs)(Text, { numberOfLines: 1, style: styles.title, children: [
         title,
@@ -13644,10 +13754,11 @@ function ImageLightbox({
       }
     ),
     /* @__PURE__ */ (0, import_jsx_runtime3.jsx)(Text, { style: styles.hint, children: hint })
-  ] }) });
+  ] }) }) });
 }
 var styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.94)" },
+  safe: { flex: 1 },
   header: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8 },
   title: { flex: 1, color: "#f4f4f5", fontSize: 13, fontWeight: "600" },
   percent: { color: "#a1a1aa", fontSize: 12 },
@@ -15368,7 +15479,7 @@ function Metric({ props }) {
         gap: 2
       },
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: label5 }),
+        /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Text, { selectable: true, style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: label5 }),
         /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
           Text,
           {
@@ -15381,7 +15492,7 @@ function Metric({ props }) {
             children: value
           }
         ),
-        note ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Text, { style: { color: toneMutedColor(theme, t), fontSize: 11.5 }, children: note }) : null
+        note ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Text, { selectable: true, style: { color: toneMutedColor(theme, t), fontSize: 11.5 }, children: note }) : null
       ]
     }
   );
@@ -15555,8 +15666,9 @@ function File({ props }) {
     Pressable,
     {
       accessibilityRole: "button",
-      onPress: () => {
-        if (!onWeb && openFile) void openFile(filePath2, line ?? void 0);
+      onPress: (event) => {
+        if (onWeb) event.preventDefault();
+        if (openFile) void openFile(filePath2, line ?? void 0);
       },
       style: {
         alignSelf: "flex-start",
@@ -15824,96 +15936,53 @@ function percentages(values) {
   return whole;
 }
 
-// shared/logic/tableLayout.ts
-var DEFAULT_MIN_COL_WIDTH = 96;
-var DEFAULT_MAX_COL_WIDTH = 260;
-var CELL_HORIZONTAL_PADDING = 22;
-function clamp(value, min, max) {
-  return Math.min(max, Math.max(min, value));
+// shared/logic/table-widths.ts
+var COL_MIN = 96;
+var COL_RATIO_MAX = 3;
+function cellLength(value) {
+  if (isNode3(value)) return 8;
+  const t = text(value);
+  return Math.max(...t.split("\n").map((line) => line.length), 1);
 }
-function estimateTextWidth(raw, fontSize = 12.5, bold = false) {
-  if (!raw) return 0;
-  let maxLineWidth = 0;
-  for (const line of raw.split("\n")) {
-    let lineWidth = 0;
-    for (let i = 0; i < line.length; i++) {
-      const code = line.charCodeAt(i);
-      if (code > 127) {
-        lineWidth += fontSize * 1.05;
-      } else if (code >= 65 && code <= 90) {
-        lineWidth += fontSize * 0.68;
-      } else {
-        lineWidth += fontSize * 0.58;
-      }
+function columnWeights(columns, rows) {
+  const raw = columns.map((col, i) => {
+    const lengths = [];
+    for (const row of rows) {
+      const rec = asRecord(row);
+      const cell = Array.isArray(row) ? row[i] : rec ? rec[col] : i === 0 ? row : void 0;
+      lengths.push(cell === void 0 || cell === null ? 0 : cellLength(cell));
     }
-    if (lineWidth > maxLineWidth) maxLineWidth = lineWidth;
-  }
-  return bold ? maxLineWidth * 1.06 : maxLineWidth;
-}
-function extractNodeText(node) {
-  const candidates = [node.props.text, node.props.label, node.props.title, node.props.name, node.props.value];
-  for (const item of candidates) {
-    const str10 = text(item);
-    if (str10) return str10;
-  }
-  if (Array.isArray(node.props.children)) {
-    return node.props.children.map((child2) => isNode3(child2) ? extractNodeText(child2) : text(child2)).filter(Boolean).join(" ");
-  }
-  return "";
-}
-function estimateCellWidth(cell, isHeader = false) {
-  if (isNode3(cell)) {
-    if (cell.type === "Icon") return 44;
-    const contentText = extractNodeText(cell);
-    if (cell.type === "Badge") {
-      return estimateTextWidth(contentText, 11.5, true) + 32 + CELL_HORIZONTAL_PADDING;
-    }
-    return estimateTextWidth(contentText, 12.5, false) + 34 + CELL_HORIZONTAL_PADDING;
-  }
-  return estimateTextWidth(text(cell), isHeader ? 12 : 12.5, isHeader) + CELL_HORIZONTAL_PADDING;
-}
-function computeTableColumnWidths(headers, rows, containerWidth, options = {}) {
-  const colCount = headers.length;
-  if (colCount === 0) return [];
-  const minCol = options.minColWidth ?? DEFAULT_MIN_COL_WIDTH;
-  const maxCol = options.maxColWidth ?? DEFAULT_MAX_COL_WIDTH;
-  const trailing = options.trailingWidth ?? 0;
-  const desired = headers.map((header, cIdx) => {
-    let widest = estimateCellWidth(header, true);
-    for (let rIdx = 0; rIdx < rows.length; rIdx++) {
-      const cellWidth = estimateCellWidth(rows[rIdx]?.[cIdx], false);
-      if (cellWidth > widest) widest = cellWidth;
-    }
-    return clamp(Math.ceil(widest), minCol, maxCol);
+    const mean = lengths.length ? lengths.reduce((a, b) => a + b, 0) / lengths.length : 0;
+    const body = i === 0 && lengths.length ? Math.max(...lengths) : mean;
+    const headerWord = Math.max(0, ...col.split(/\s+/).map((w) => w.length));
+    return Math.max(4, headerWord, body);
   });
-  return expandWidthsToContainer(desired, containerWidth, trailing);
+  const floor = Math.min(...raw);
+  return raw.map((w) => Math.min(w, floor * COL_RATIO_MAX));
 }
-function computeFixedColumnWidths(columnCount, minColWidth, containerWidth, trailingWidth = 0) {
-  if (columnCount <= 0) return [];
-  const desired = Array.from({ length: columnCount }, () => minColWidth);
-  return expandWidthsToContainer(desired, containerWidth, trailingWidth);
-}
-function expandWidthsToContainer(desired, containerWidth, trailingWidth) {
-  const result = [...desired];
-  if (result.length === 0) return result;
-  const usable = containerWidth > 2 ? Math.floor(containerWidth) - 1 - trailingWidth : 0;
-  const totalDesired = result.reduce((sum2, w) => sum2 + w, 0);
-  if (usable <= totalDesired || totalDesired <= 0) return result;
-  const extra = usable - totalDesired;
-  let distributed = 0;
-  for (let i = 0; i < result.length; i++) {
-    const share = i === result.length - 1 ? extra - distributed : Math.floor(extra * result[i] / totalDesired);
-    result[i] += share;
-    distributed += share;
+function columnWidths(weights, total) {
+  const widths = weights.map(() => 0);
+  let free = weights.map((_, i) => i);
+  let room = total;
+  for (let guard = 0; guard < weights.length + 1; guard++) {
+    const sum2 = free.reduce((a, i) => a + weights[i], 0) || 1;
+    const small = free.filter((i) => room * weights[i] / sum2 < COL_MIN);
+    if (small.length === 0) {
+      for (const i of free) widths[i] = room * weights[i] / sum2;
+      break;
+    }
+    for (const i of small) widths[i] = COL_MIN;
+    room -= small.length * COL_MIN;
+    free = free.filter((i) => !small.includes(i));
+    if (free.length === 0) break;
   }
-  return result;
+  return widths.map((w) => Math.floor(w));
 }
 
 // client/components/data.tsx
 var import_jsx_runtime8 = require("react/jsx-runtime");
 function Table({ props }) {
   const { theme, compact } = useUiRuntime();
-  const [containerWidth, setContainerWidth] = (0, import_react14.useState)(0);
   const colSpecs = (0, import_react14.useMemo)(
     () => list(props.columns).map((col) => {
       const rec = asRecord(col);
@@ -15933,99 +16002,94 @@ function Table({ props }) {
     }),
     [rows, colSpecs]
   );
-  const colWidths = (0, import_react14.useMemo)(
-    () => computeTableColumnWidths(columns, normalizedRows, containerWidth),
-    [columns, normalizedRows, containerWidth]
-  );
-  const totalWidth = colWidths.reduce((sum2, w) => sum2 + w, 0);
-  return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(InTableContext.Provider, { value: true, children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
-    ScrollView,
-    {
-      horizontal: true,
-      showsHorizontalScrollIndicator: !compact,
-      onLayout: (e) => {
-        const next = Math.floor(e.nativeEvent.layout.width);
-        if (next > 0 && next !== containerWidth) setContainerWidth(next);
-      },
-      children: /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
-        View,
-        {
-          style: {
-            borderRadius: 8,
-            borderWidth: StyleSheet.hairlineWidth,
-            borderColor: theme.colors.border,
-            overflow: "hidden",
-            minWidth: "100%",
-            ...totalWidth > 0 ? { width: Math.max(totalWidth, containerWidth) } : {}
-          },
-          children: [
-            /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
-              View,
-              {
-                style: {
-                  flexDirection: "row",
-                  backgroundColor: theme.colors.surface2,
-                  borderBottomWidth: StyleSheet.hairlineWidth,
-                  borderBottomColor: theme.colors.border
-                },
-                children: columns.map((col, idx) => /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
-                  View,
-                  {
-                    style: {
-                      width: colWidths[idx] ?? 110,
-                      flexGrow: 0,
-                      flexShrink: 0,
-                      paddingHorizontal: 10,
-                      paddingVertical: 8,
-                      overflow: "hidden"
-                    },
-                    children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12, fontWeight: "600", flexShrink: 1 }, children: col })
-                  },
-                  `${col}:${idx}`
-                ))
-              }
-            ),
-            normalizedRows.map((cells, rIdx) => {
-              const first3 = isNode3(cells[0]) ? "" : text(cells[0]);
-              const controls = feedback.controls(rIdx, `row ${rIdx + 1}${first3 ? ` (${first3})` : ""}`, {});
-              return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+  const weights = (0, import_react14.useMemo)(() => columnWeights(columns, normalizedRows), [columns, normalizedRows]);
+  const [boxWidth, setBoxWidth] = (0, import_react14.useState)(0);
+  const [scrollX, setScrollX] = (0, import_react14.useState)(0);
+  const tableWidth = boxWidth ? Math.max(boxWidth, columns.length * COL_MIN) : 0;
+  const widths = tableWidth ? columnWidths(weights, tableWidth - 2) : null;
+  const overflow = tableWidth > boxWidth + 1;
+  const cellStyle = (i) => widths ? { width: widths[i], flexGrow: 0, flexShrink: 0, paddingHorizontal: 10, paddingVertical: 8, overflow: "hidden" } : { flexGrow: weights[i], flexShrink: 1, flexBasis: 0, minWidth: COL_MIN, paddingHorizontal: 10, paddingVertical: 8, overflow: "hidden" };
+  return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(InTableContext.Provider, { value: true, children: /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(View, { children: [
+    /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+      ScrollView,
+      {
+        horizontal: true,
+        showsHorizontalScrollIndicator: overflow || !compact,
+        onLayout: (e) => {
+          const next = Math.floor(e.nativeEvent.layout.width);
+          if (next > 0 && next !== boxWidth) setBoxWidth(next);
+        },
+        onScroll: (e) => setScrollX(e.nativeEvent.contentOffset.x),
+        scrollEventThrottle: 32,
+        children: /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+          View,
+          {
+            style: {
+              width: tableWidth || void 0,
+              borderRadius: 8,
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: theme.colors.border,
+              overflow: "hidden",
+              minWidth: "100%"
+            },
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
                 View,
                 {
                   style: {
-                    backgroundColor: theme.colors.surface0,
-                    borderTopWidth: rIdx === 0 ? 0 : StyleSheet.hairlineWidth,
-                    borderTopColor: theme.colors.border
+                    flexDirection: "row",
+                    backgroundColor: theme.colors.surface2,
+                    borderBottomWidth: StyleSheet.hairlineWidth,
+                    borderBottomColor: theme.colors.border
                   },
-                  children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(View, { style: { flexDirection: "row", alignItems: "center" }, children: columns.map((_, cIdx) => {
-                      const cell = cells[cIdx];
-                      return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
-                        View,
-                        {
-                          style: {
-                            width: colWidths[cIdx] ?? 110,
-                            flexGrow: 0,
-                            flexShrink: 0,
-                            paddingHorizontal: 10,
-                            paddingVertical: 8,
-                            overflow: "hidden"
+                  children: columns.map((col, idx) => /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+                    View,
+                    {
+                      style: cellStyle(idx),
+                      children: /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Text, { selectable: true, style: { color: theme.colors.foregroundMuted, fontSize: 12, fontWeight: "600", flexShrink: 1 }, children: col })
+                    },
+                    `${col}:${idx}`
+                  ))
+                }
+              ),
+              normalizedRows.map((cells, rIdx) => {
+                const first3 = isNode3(cells[0]) ? "" : text(cells[0]);
+                const controls = feedback.controls(rIdx, `row ${rIdx + 1}${first3 ? ` (${first3})` : ""}`, {});
+                return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
+                  View,
+                  {
+                    style: {
+                      backgroundColor: theme.colors.surface0,
+                      borderTopWidth: rIdx === 0 ? 0 : StyleSheet.hairlineWidth,
+                      borderTopColor: theme.colors.border
+                    },
+                    children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(View, { style: { flexDirection: "row", alignItems: "center" }, children: columns.map((_, cIdx) => {
+                        const cell = cells[cIdx];
+                        return /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(
+                          View,
+                          {
+                            style: cellStyle(cIdx),
+                            children: isNode3(cell) ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(RenderNode, { node: cell }) : Array.isArray(cell) ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(View, { style: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }, children: cell.map(
+                              (part, partIdx) => isNode3(part) ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(RenderNode, { node: part }, partIdx) : /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Text, { selectable: true, style: { color: theme.colors.foreground, fontSize: 12.5 }, children: text(part) }, partIdx)
+                            ) }) : /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Text, { selectable: true, style: { color: theme.colors.foreground, fontSize: 12.5, flexShrink: 1 }, children: text(cell) })
                           },
-                          children: isNode3(cell) ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(RenderNode, { node: cell }) : /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Text, { selectable: true, style: { color: theme.colors.foreground, fontSize: 12.5, flexShrink: 1 }, children: text(cell) })
-                        },
-                        cIdx
-                      );
-                    }) }),
-                    controls ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(View, { style: { paddingHorizontal: 10, paddingBottom: 8 }, children: controls }) : null
-                  ]
-                },
-                rIdx
-              );
-            })
-          ]
-        }
-      )
-    }
-  ) });
+                          cIdx
+                        );
+                      }) }),
+                      controls ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(View, { style: { paddingHorizontal: 10, paddingBottom: 8 }, children: controls }) : null
+                    ]
+                  },
+                  rIdx
+                );
+              })
+            ]
+          }
+        )
+      }
+    ),
+    overflow && scrollX < tableWidth - boxWidth - 4 ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(View, { pointerEvents: "none", style: { position: "absolute", top: 0, right: 0, bottom: 0, width: 24, flexDirection: "row" }, children: [0.15, 0.35, 0.55, 0.75, 0.9].map((a) => /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(View, { style: { flex: 1, backgroundColor: theme.colors.surface0, opacity: a } }, a)) }) : null
+  ] }) });
 }
 function parseChartSeries(raw) {
   if (Array.isArray(raw)) {
@@ -17077,14 +17141,20 @@ function Findings({ props }) {
   });
   if (!parsed.ok) return /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(ErrorLine, { message: parsed.error });
   const { report } = parsed;
+  const open = report.findings.filter(needsFix);
+  const lifecycle = hasLifecycle(report.findings);
+  const counts = statusCounts(report.findings);
   return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(View, { style: { gap: 8 }, children: [
     /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }, children: title ?? `${report.findings.length} finding${report.findings.length === 1 ? "" : "s"}` }),
-      report.findings.length > 1 ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)(View, { style: { flex: 1, gap: 2 }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }, children: title ?? `${report.findings.length} finding${report.findings.length === 1 ? "" : "s"}` }),
+        counts.length ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: counts.map((c) => c.text).join(" \xB7 ") }) : null
+      ] }),
+      open.length > 1 ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
         Pressable,
         {
           onPress: () => {
-            const msg = fixAllMessage(report.findings, report.scale);
+            const msg = fixAllMessage(open, report.scale);
             if (msg) void run([{ kind: "action", type: "send", text: msg }]);
           },
           style: {
@@ -17128,11 +17198,22 @@ function Findings({ props }) {
               }
             ) : null,
             shown.detail ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(InlineMarkdown, { text: shown.detail, theme }) }) : null,
+            lifecycle ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+              Text,
+              {
+                style: {
+                  fontSize: 11.5,
+                  fontWeight: "500",
+                  color: needsFix(item) ? theme.colors.foreground : item.status === "confirmed" ? theme.colors.statusSuccess : isResolved(item) ? theme.colors.foregroundMuted : theme.colors.statusWarning
+                },
+                children: statusSentence(item)
+              }
+            ) : null,
             feedback.controls(
               idx,
               `finding "${item.title}"`,
               original,
-              /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+              needsFix(item) ? /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
                 Pressable,
                 {
                   onPress: () => {
@@ -17148,7 +17229,7 @@ function Findings({ props }) {
                   },
                   children: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 11.5, fontWeight: "500" }, children: "Fix this" })
                 }
-              )
+              ) : void 0
             )
           ]
         },
@@ -17906,19 +17987,40 @@ function parseFlowchart(source) {
 }
 
 // shared/diagram/layout.ts
-var CHAR_WIDTH = 7.1;
+var NODE_FONT = 12;
+var EDGE_LABEL_FONT = 10.5;
 var LINE_HEIGHT = 17;
 var PADDING_X = 14;
 var PADDING_Y = 10;
 var MIN_WIDTH = 56;
 var LAYER_GAP = 56;
+var LABEL_MARGIN = 12;
 var NODE_GAP = 22;
 var LINE = 1.5;
 var LANE_GAP = 26;
+function isWideCodePoint(cp) {
+  return cp >= 4352 && cp <= 4607 || cp >= 12592 && cp <= 12687 || cp >= 44032 && cp <= 55215 || cp >= 11904 && cp <= 40959 || cp >= 63744 && cp <= 64255 || cp >= 65280 && cp <= 65376 || cp >= 65504 && cp <= 65510 || cp >= 126976;
+}
+function textWidth(text4, fontSize) {
+  let wide = 0;
+  let narrow = 0;
+  for (const ch of text4) {
+    const cp = ch.codePointAt(0) ?? 0;
+    if (isWideCodePoint(cp)) wide += 1;
+    else narrow += 1;
+  }
+  return (wide + narrow * 0.6) * fontSize;
+}
+function measureEdgeLabel(label5) {
+  return {
+    width: Math.ceil(textWidth(label5, EDGE_LABEL_FONT)) + 8,
+    height: 16
+  };
+}
 function measureNode(node) {
   const lines = node.label.split("\n");
-  const longest = Math.max(...lines.map((line) => line.length), 1);
-  const width = Math.max(MIN_WIDTH, Math.round(longest * CHAR_WIDTH) + PADDING_X * 2);
+  const longest = Math.max(...lines.map((line) => textWidth(line, NODE_FONT)), 0);
+  const width = Math.max(MIN_WIDTH, Math.ceil(longest) + PADDING_X * 2);
   const height = lines.length * LINE_HEIGHT + PADDING_Y * 2;
   if (node.shape === "diamond") {
     const side = Math.round(Math.max(width, height) * Math.SQRT2 * 0.78);
@@ -17987,8 +18089,11 @@ function orderLayers(nodes2, edges, layers) {
 }
 var horizontal = (direction) => direction === "LR" || direction === "RL";
 function layoutFlowchart(chart) {
-  const layers = assignLayers(chart.nodes, chart.edges);
-  const rows = orderLayers(chart.nodes, chart.edges, layers);
+  const edges = chart.edges.map(
+    (edge) => edge.label ? { ...edge, label: edge.label.replace(/\s*\n\s*/g, " ") } : edge
+  );
+  const layers = assignLayers(chart.nodes, edges);
+  const rows = orderLayers(chart.nodes, edges, layers);
   const sizes = new Map(chart.nodes.map((node) => [node.id, measureNode(node)]));
   const byId = new Map(chart.nodes.map((node) => [node.id, node]));
   const across = horizontal(chart.direction);
@@ -18002,7 +18107,19 @@ function layoutFlowchart(chart) {
     return total + Math.max(0, row.length - 1) * NODE_GAP;
   });
   const widestRow = Math.max(...rowBreadth, 0);
-  for (const row of rows) {
+  const gaps = rows.map(() => LAYER_GAP);
+  for (const edge of edges) {
+    if (!edge.label) continue;
+    const layerA = layers.get(edge.from);
+    const layerB = layers.get(edge.to);
+    if (layerA === void 0 || layerB === void 0 || Math.abs(layerA - layerB) !== 1) continue;
+    const g = Math.min(layerA, layerB);
+    const { width: labelWidth, height: labelHeight } = measureEdgeLabel(edge.label);
+    const need = (across ? labelWidth : labelHeight) + 2 * LABEL_MARGIN;
+    gaps[g] = Math.max(gaps[g], need);
+  }
+  for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+    const row = rows[rowIndex];
     depthOffsets.push(depthCursor);
     const deepest = Math.max(
       ...row.map((id) => {
@@ -18011,9 +18128,9 @@ function layoutFlowchart(chart) {
       }),
       0
     );
-    depthCursor += deepest + LAYER_GAP;
+    depthCursor += deepest + gaps[rowIndex];
   }
-  const totalDepth = Math.max(0, depthCursor - LAYER_GAP);
+  const totalDepth = Math.max(0, depthCursor - (gaps[rows.length - 1] ?? LAYER_GAP));
   const placed2 = /* @__PURE__ */ new Map();
   rows.forEach((row, rowIndex) => {
     let breadthCursor = (widestRow - rowBreadth[rowIndex]) / 2;
@@ -18043,21 +18160,50 @@ function layoutFlowchart(chart) {
     const to = finals.get(edge.to);
     return !!from && !!to && Math.abs(to.layer - from.layer) > 1;
   };
-  const longEdges = chart.edges.filter(spans);
+  const longEdges = edges.filter(spans);
   const laneBand = longEdges.length * LANE_GAP + (longEdges.length > 0 ? LANE_GAP : 0);
   const contentBreadth = across ? widestRow : totalDepth;
   const lanes = new Map(longEdges.map((edge, index) => [edge, contentBreadth + LANE_GAP * (index + 1)]));
-  const edges = chart.edges.map(
+  const routed = edges.map(
     (edge) => route(edge, finals.get(edge.from), finals.get(edge.to), across, lanes.get(edge))
   );
+  const width = across ? totalDepth : widestRow + laneBand;
+  const height = across ? widestRow + laneBand : totalDepth;
+  let minX = 0;
+  let minY = 0;
+  let maxX = width;
+  let maxY = height;
+  for (const edge of routed) {
+    if (!edge.labelAt) continue;
+    const halfW = edge.labelAt.width / 2;
+    const halfH = edge.labelAt.height / 2;
+    minX = Math.min(minX, edge.labelAt.x - halfW);
+    minY = Math.min(minY, edge.labelAt.y - halfH);
+    maxX = Math.max(maxX, edge.labelAt.x + halfW);
+    maxY = Math.max(maxY, edge.labelAt.y + halfH);
+  }
+  const dx = minX < 0 ? -minX : 0;
+  const dy = minY < 0 ? -minY : 0;
+  const shiftedNodes = dx > 0 || dy > 0 ? nodes2.map((node) => ({ ...node, x: node.x + dx, y: node.y + dy })) : nodes2;
+  const shiftedEdges = dx > 0 || dy > 0 ? routed.map((edge) => ({
+    ...edge,
+    segments: edge.segments.map((seg) => ({ ...seg, x: seg.x + dx, y: seg.y + dy })),
+    arrowAt: edge.arrowAt ? { ...edge.arrowAt, x: edge.arrowAt.x + dx, y: edge.arrowAt.y + dy } : null,
+    labelAt: edge.labelAt ? { ...edge.labelAt, x: edge.labelAt.x + dx, y: edge.labelAt.y + dy } : null
+  })) : routed;
   return {
     direction: chart.direction,
-    nodes: nodes2,
-    edges,
-    width: across ? totalDepth : widestRow + laneBand,
-    height: across ? widestRow + laneBand : totalDepth
+    nodes: shiftedNodes,
+    edges: shiftedEdges,
+    width: maxX - minX,
+    height: maxY - minY
   };
 }
+var placeLabel = (edge, x, y) => {
+  if (!edge.label) return null;
+  const { width, height } = measureEdgeLabel(edge.label);
+  return { x, y, width, height };
+};
 function route(edge, from, to, across, lane) {
   if (!from || !to) return { ...edge, segments: [], arrowAt: null, labelAt: null };
   if (lane !== void 0) return routeThroughLane(edge, from, to, across, lane);
@@ -18076,7 +18222,7 @@ function route(edge, from, to, across, lane) {
         span2(Math.min(midX, endX2), endY2, Math.abs(endX2 - midX), LINE)
       ],
       arrowAt: edge.arrow ? { x: endX2, y: endY2, direction: forward2 ? "right" : "left" } : null,
-      labelAt: { x: midX, y: (startY2 + endY2) / 2 }
+      labelAt: placeLabel(edge, midX, (startY2 + endY2) / 2)
     };
   }
   const forward = to.y >= from.y;
@@ -18093,7 +18239,7 @@ function route(edge, from, to, across, lane) {
       span2(endX - LINE / 2, Math.min(midY, endY), LINE, Math.abs(endY - midY))
     ],
     arrowAt: edge.arrow ? { x: endX, y: endY, direction: forward ? "down" : "up" } : null,
-    labelAt: { x: (startX + endX) / 2, y: midY }
+    labelAt: placeLabel(edge, (startX + endX) / 2, midY)
   };
 }
 function routeThroughLane(edge, from, to, across, lane) {
@@ -18114,7 +18260,7 @@ function routeThroughLane(edge, from, to, across, lane) {
         span2(inX, endY2, endX2 - inX, LINE)
       ],
       arrowAt: edge.arrow ? { x: endX2, y: endY2, direction: "right" } : null,
-      labelAt: { x: (outX + inX) / 2, y: lane }
+      labelAt: placeLabel(edge, (outX + inX) / 2, lane)
     };
   }
   const startY = from.y + from.height;
@@ -18133,7 +18279,7 @@ function routeThroughLane(edge, from, to, across, lane) {
       span2(endX - LINE / 2, inY, LINE, endY - inY)
     ],
     arrowAt: edge.arrow ? { x: endX, y: endY, direction: "down" } : null,
-    labelAt: { x: lane, y: (outY + inY) / 2 }
+    labelAt: placeLabel(edge, lane, (outY + inY) / 2)
   };
 }
 var span2 = (x, y, width, height) => ({
@@ -18150,7 +18296,7 @@ function layoutSequence(participants, eventCount) {
   const columns = [];
   let cursor = 0;
   for (const participant of participants) {
-    const width = Math.max(SEQ_MIN_COLUMN, Math.round(participant.label.length * CHAR_WIDTH) + PADDING_X * 2);
+    const width = Math.max(SEQ_MIN_COLUMN, Math.ceil(textWidth(participant.label, NODE_FONT)) + PADDING_X * 2);
     columns.push({ ...participant, width, centerX: cursor + width / 2 });
     cursor += width + SEQ_GAP;
   }
@@ -18592,18 +18738,21 @@ function EdgeView({ edge, theme }) {
       {
         style: {
           position: "absolute",
-          left: edge.labelAt.x - 40,
-          top: edge.labelAt.y - 10,
-          minWidth: 80,
-          alignItems: "center"
+          left: edge.labelAt.x - edge.labelAt.width / 2,
+          top: edge.labelAt.y - edge.labelAt.height / 2,
+          width: edge.labelAt.width,
+          height: edge.labelAt.height,
+          alignItems: "center",
+          justifyContent: "center"
         },
         children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(
           Text,
           {
+            numberOfLines: 1,
             style: {
               color: theme.colors.foregroundMuted,
               backgroundColor: theme.colors.surface1,
-              fontSize: 10.5,
+              fontSize: EDGE_LABEL_FONT,
               paddingHorizontal: 4
             },
             children: edge.label
@@ -18865,6 +19014,49 @@ function itemProblem(items, draft4, except = -1) {
 }
 function addItem(items, draft4) {
   return itemProblem(items, draft4) === null ? [...items, draft4.trim()] : null;
+}
+
+// shared/logic/tableLayout.ts
+function computeFixedColumnWidths(columnCount, minColWidth, containerWidth, trailingWidth = 0) {
+  if (columnCount <= 0) return [];
+  const desired = Array.from({ length: columnCount }, () => minColWidth);
+  return expandWidthsToContainer(desired, containerWidth, trailingWidth);
+}
+function expandWidthsToContainer(desired, containerWidth, trailingWidth) {
+  const result = [...desired];
+  if (result.length === 0) return result;
+  const usable = containerWidth > 2 ? Math.floor(containerWidth) - 1 - trailingWidth : 0;
+  const totalDesired = result.reduce((sum2, w) => sum2 + w, 0);
+  if (usable <= totalDesired || totalDesired <= 0) return result;
+  const extra = usable - totalDesired;
+  let distributed = 0;
+  for (let i = 0; i < result.length; i++) {
+    const share = i === result.length - 1 ? extra - distributed : Math.floor(extra * result[i] / totalDesired);
+    result[i] += share;
+    distributed += share;
+  }
+  return result;
+}
+
+// shared/logic/button-state.ts
+function buttonSendState(actions, answer2, superseded = false) {
+  const sends = actions.flatMap((action) => action.type === "send" ? [action.text] : []);
+  if (sends.length === 0) return "open";
+  if (answer2 !== null && sends.includes(answer2)) return "chosen";
+  if (answer2 !== null || superseded) return "locked";
+  return "open";
+}
+
+// shared/logic/answer.ts
+var DISMISSED_ANSWER = "\0dismissed";
+async function answerThenDeliver(previous, text4, setAnswer, deliver) {
+  setAnswer(text4);
+  try {
+    await deliver();
+  } catch (cause) {
+    setAnswer(previous);
+    throw cause;
+  }
 }
 
 // client/components/inputs.tsx
@@ -19674,7 +19866,7 @@ function EditableTable({ props }) {
   ] });
 }
 function Button({ props }) {
-  const { theme, run, queued } = useUiRuntime();
+  const { theme, run, queued, answer: answer2, superseded } = useUiRuntime();
   const label5 = text(props.label);
   const variant = text(props.variant) || "secondary";
   const rawIcon = optionalText(props.icon);
@@ -19682,16 +19874,21 @@ function Button({ props }) {
   const actions = Array.isArray(props.action) ? props.action.filter(isAction2) : isAction2(props.action) ? [props.action] : [{ kind: "action", type: "send", text: label5 }];
   const queueTexts = actions.flatMap((action) => action.type === "queue" ? [action.text] : []);
   const isQueued = queueTexts.length > 0 && queueTexts.every((t) => queued(`queue:${t}`) !== null);
+  const sendState = buttonSendState(actions, answer2, superseded);
+  const isChosen = sendState === "chosen";
+  const isDone = sendState !== "open";
   const bg = variant === "primary" ? theme.colors.accent : variant === "destructive" ? theme.colors.statusDanger : theme.colors.surface2;
   const fg = variant === "primary" || variant === "destructive" ? theme.colors.accentForeground : theme.colors.foreground;
   return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
     Pressable,
     {
       accessibilityRole: "button",
-      accessibilityState: { selected: isQueued },
+      accessibilityState: { selected: isQueued || isChosen, disabled: isDone },
+      disabled: isDone,
       onPress: () => void run(actions),
       style: {
         alignSelf: "flex-start",
+        opacity: sendState === "locked" ? 0.45 : 1,
         flexDirection: "row",
         alignItems: "center",
         gap: 6,
@@ -19703,7 +19900,7 @@ function Button({ props }) {
         borderColor: variant === "secondary" ? theme.colors.border : bg
       },
       children: [
-        isQueued ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Icon2, { name: "Check", size: 14, color: fg }) : iconName ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Icon2, { name: iconName, size: 14, color: fg }) : null,
+        isQueued || isChosen ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Icon2, { name: "Check", size: 14, color: fg }) : iconName ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Icon2, { name: iconName, size: 14, color: fg }) : null,
         /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Text, { style: { color: fg, fontSize: 12.5, fontWeight: "600" }, children: label5 })
       ]
     }
@@ -19713,7 +19910,7 @@ function ButtonGroup({ buttons }) {
   return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(View, { style: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" }, children: buttons.map((b) => /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(import_react17.default.Fragment, { children: b.element }, b.key)) });
 }
 function Form({ props }) {
-  const { theme, run, answer: answer2 } = useUiRuntime();
+  const { theme, run, answer: answer2, dismiss } = useUiRuntime();
   const children3 = nodes(props.children);
   const submitLabel = optionalText(props.submit) ?? "Submit";
   const formNode = { kind: "node", type: "Form", key: "form", props };
@@ -19728,28 +19925,31 @@ function Form({ props }) {
           borderRadius: 6,
           backgroundColor: theme.colors.surface2
         },
-        children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Text, { style: { color: theme.colors.statusSuccess, fontSize: 12 }, children: "Submitted" })
+        children: answer2 === DISMISSED_ANSWER ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: "Dismissed" }) : /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Text, { style: { color: theme.colors.statusSuccess, fontSize: 12 }, children: "Submitted" })
       }
-    ) : /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
-      Pressable,
-      {
-        accessibilityRole: "button",
-        onPress: () => {
-          const msg = formMessage(formNode);
-          if (msg.trim() !== "") {
-            void run([{ kind: "action", type: "send", text: msg }]);
-          }
-        },
-        style: {
-          alignSelf: "flex-start",
-          paddingHorizontal: 14,
-          paddingVertical: 8,
-          borderRadius: 8,
-          backgroundColor: theme.colors.accent
-        },
-        children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Text, { style: { color: theme.colors.accentForeground, fontSize: 13, fontWeight: "600" }, children: submitLabel })
-      }
-    )
+    ) : /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(View, { style: { flexDirection: "row", alignItems: "center", gap: 14 }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+        Pressable,
+        {
+          accessibilityRole: "button",
+          onPress: () => {
+            const msg = formMessage(formNode);
+            if (msg.trim() !== "") {
+              void run([{ kind: "action", type: "send", text: msg }]);
+            }
+          },
+          style: {
+            alignSelf: "flex-start",
+            paddingHorizontal: 14,
+            paddingVertical: 8,
+            borderRadius: 8,
+            backgroundColor: theme.colors.accent
+          },
+          children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Text, { style: { color: theme.colors.accentForeground, fontSize: 13, fontWeight: "600" }, children: submitLabel })
+        }
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Pressable, { accessibilityRole: "button", onPress: dismiss, children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12.5 }, children: "Dismiss" }) })
+    ] })
   ] });
 }
 function FollowUps({ props }) {
@@ -20004,20 +20204,20 @@ var TILE_SIZE = 256;
 var MIN_ZOOM = 1;
 var MAX_ZOOM2 = 18;
 var MAX_LATITUDE = 85.05112878;
-function clamp2(value, min, max) {
+function clamp(value, min, max) {
   return Math.min(max, Math.max(min, value));
 }
 function worldSize(zoom) {
   return TILE_SIZE * 2 ** zoom;
 }
 function project(lat, lng) {
-  const sin = Math.sin(clamp2(lat, -MAX_LATITUDE, MAX_LATITUDE) * Math.PI / 180);
+  const sin = Math.sin(clamp(lat, -MAX_LATITUDE, MAX_LATITUDE) * Math.PI / 180);
   return { x: (lng + 180) / 360, y: 0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI) };
 }
 function clampView(view, size) {
-  const zoom = clamp2(view.zoom, MIN_ZOOM, MAX_ZOOM2);
+  const zoom = clamp(view.zoom, MIN_ZOOM, MAX_ZOOM2);
   const half = size.height / 2 / worldSize(zoom);
-  const y = half >= 0.5 ? 0.5 : clamp2(view.y, half, 1 - half);
+  const y = half >= 0.5 ? 0.5 : clamp(view.y, half, 1 - half);
   return { x: view.x - Math.floor(view.x), y, zoom };
 }
 function fitView(points, size, padding, maxZoom) {
@@ -20044,7 +20244,7 @@ function pan(view, dx, dy, size) {
   return clampView({ x: view.x - dx / scale, y: view.y - dy / scale, zoom: view.zoom }, size);
 }
 function zoomAround(view, zoom, anchor, size) {
-  const target = clamp2(zoom, MIN_ZOOM, MAX_ZOOM2);
+  const target = clamp(zoom, MIN_ZOOM, MAX_ZOOM2);
   const offsetX = anchor.left - size.width / 2;
   const offsetY = anchor.top - size.height / 2;
   const before = worldSize(view.zoom);
@@ -20054,7 +20254,7 @@ function zoomAround(view, zoom, anchor, size) {
   return clampView({ x, y, zoom: target }, size);
 }
 function tileZoom(view) {
-  return clamp2(Math.round(view.zoom), 0, MAX_ZOOM2);
+  return clamp(Math.round(view.zoom), 0, MAX_ZOOM2);
 }
 function visibleTiles(view, size, z3 = tileZoom(view)) {
   const count2 = 2 ** z3;
@@ -20613,7 +20813,8 @@ function Changes({ props }) {
   const { theme, agentId, blockKey } = useUiRuntime();
   const projectRpc = useProjectRpc();
   const rawTarget = optionalText(props.target);
-  const parsedPaths = parsePathFilter(props.paths);
+  const pathsKey = JSON.stringify(props.paths ?? null);
+  const parsedPaths = (0, import_react20.useMemo)(() => parsePathFilter(props.paths), [pathsKey]);
   const [state, setState] = (0, import_react20.useState)(null);
   const [expandedFile, setExpandedFile] = (0, import_react20.useState)(null);
   const requestKey = `${rawTarget ?? ""}|${JSON.stringify(parsedPaths.ok ? parsedPaths.value : null)}`;
@@ -20833,19 +21034,24 @@ function Commits({ props }) {
     }
   );
 }
-function PullRequest() {
+function PullRequest({ props }) {
   const { theme, agentId } = useUiRuntime();
   const projectRpc = useProjectRpc();
+  const rawTarget = optionalText(props.target);
+  const parsedTarget = parsePullRequestTarget(rawTarget);
   const [state, setState] = (0, import_react20.useState)(null);
   (0, import_react20.useEffect)(() => {
+    if (!parsePullRequestTarget(rawTarget).ok) return;
     let live = true;
-    void projectRpc.pullRequest({ agentId: agentId ?? "gallery" }).then((res) => {
+    setState(null);
+    void projectRpc.pullRequest({ agentId: agentId ?? "gallery", target: rawTarget }).then((res) => {
       if (live) setState(res);
     });
     return () => {
       live = false;
     };
-  }, [agentId, projectRpc]);
+  }, [agentId, projectRpc, rawTarget]);
+  if (!parsedTarget.ok) return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(ErrorLine, { message: parsedTarget.error });
   if (state === null) {
     return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(View, { style: { padding: 10, borderRadius: 8, backgroundColor: theme.colors.surface2 }, children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: "Reading pull request\u2026" }) });
   }
@@ -20894,7 +21100,8 @@ function PullRequest() {
 function Threads({ props }) {
   const { theme, agentId } = useUiRuntime();
   const projectRpc = useProjectRpc();
-  const parsedIds = parseThreadIds(props.ids);
+  const idsKey = JSON.stringify(props.ids ?? null);
+  const parsedIds = (0, import_react20.useMemo)(() => parseThreadIds(props.ids), [idsKey]);
   const [state, setState] = (0, import_react20.useState)(null);
   (0, import_react20.useEffect)(() => {
     if (!parsedIds.ok) return;
@@ -22152,7 +22359,14 @@ function LiveUi({
     writeStorage(stateKey, JSON.stringify(changed));
   }, [stateKey, changed]);
   const answerKey = `${stateKey}:answer`;
-  const [answer2, setAnswer] = (0, import_react23.useState)(() => readStorage(answerKey));
+  const [answer2, setAnswer] = (0, import_react23.useState)(() => readStorage(answerKey) || null);
+  const storeAnswer = (0, import_react23.useCallback)(
+    (next) => {
+      setAnswer(next);
+      writeStorage(answerKey, next ?? "");
+    },
+    [answerKey]
+  );
   const setValue = (0, import_react23.useCallback)(
     (name2, value) => {
       if (Object.hasOwn(initial, name2)) {
@@ -22181,10 +22395,13 @@ function LiveUi({
           return;
         }
         case "send":
-          await send(composeReply(queueOf(queueAgent).map((item) => item.text), action.text));
+          await answerThenDeliver(
+            answer2,
+            action.text,
+            storeAnswer,
+            () => send(composeReply(queueOf(queueAgent).map((item) => item.text), action.text))
+          );
           clearQueue(queueAgent);
-          setAnswer(action.text);
-          writeStorage(answerKey, action.text);
           return;
         case "openUrl":
           await openExternalUrl(action.url);
@@ -22195,7 +22412,7 @@ function LiveUi({
           return;
       }
     },
-    [answerKey, queueAgent, queuePrefix, send, setQueued2, setValue, toast]
+    [answer2, storeAnswer, queueAgent, queuePrefix, send, setQueued2, setValue, toast]
   );
   const runtime = (0, import_react23.useMemo)(
     () => ({
@@ -22206,6 +22423,7 @@ function LiveUi({
       loadAudio,
       playAudio,
       answer: answer2,
+      dismiss: () => storeAnswer(DISMISSED_ANSWER),
       queue,
       setQueued: setQueued2,
       queued: (id) => queue.find((item) => item.id === `${queuePrefix}:${id}`)?.text ?? null,
@@ -22231,6 +22449,7 @@ function LiveUi({
       loadAudio,
       playAudio,
       answer2,
+      storeAnswer,
       queue,
       queuePrefix,
       setQueued2,
@@ -23032,6 +23251,7 @@ var import_jsx_runtime18 = require("react/jsx-runtime");
 var COMPONENT_COUNT2 = Object.keys(COMPONENTS).length;
 var HINT_INSTRUCTIONS = "\u521B\u5EFA\u65B0\u4F1A\u8BDD\u65F6\uFF0C\u81EA\u52A8\u5C06\u5305\u542B " + COMPONENT_COUNT2 + " \u4E2A\u7EC4\u4EF6\u7684 ```ui \u4E0E ```app \u8BED\u6CD5\u53C2\u8003\u9644\u52A0\u5230\u7CFB\u7EDF\u63D0\u793A\u8BCD\u4E2D\u3002";
 var HINT_REPAIR = "\u5F53\u56DE\u590D\u4E2D\u7684 ```ui \u4EE3\u7801\u5757\u6E32\u67D3\u62A5\u9519\u65F6\uFF0C\u81EA\u52A8\u5411\u667A\u80FD\u4F53\u8FFD\u53D1\u4E00\u6B21\u4FEE\u590D\u8BF7\u6C42\u3002\u8BE5\u8FFD\u53D1\u4F1A\u89E6\u53D1\u65B0\u4E00\u8F6E\u56DE\u590D\uFF0C\u7ED3\u675F\u540E\u4F1A\u8BDD\u5C06\u91CD\u65B0\u6807\u8BB0\u4E3A\u672A\u8BFB\u3002";
+var HINT_SIDEBAR = "\u5173\u95ED\u540E\u9690\u85CF\u5DE6\u4FA7\u8FB9\u680F\u7684\u300CGen-UI \u7EC4\u4EF6\u753B\u5ECA\u300D\u5165\u53E3\uFF0C\u4ECD\u53EF\u901A\u8FC7 /genui-gallery \u547D\u4EE4\u968F\u65F6\u6253\u5F00\u753B\u5ECA\u3002";
 var HINT_LOOKUPS = "\u5141\u8BB8 ImageSearch\uFF08Wikimedia Commons\uFF09\u3001Map\uFF08Photon \u5730\u7406\u7F16\u7801\u4E0E OpenStreetMap \u74E6\u7247\uFF09\u53CA\u5916\u94FE Image \u901A\u8FC7\u672C\u63D2\u4EF6\u5728 DSH \u5BBF\u4E3B\u7AEF\u7684\u670D\u52A1\u7AEF\u4EE3\u7406\u8BBF\u95EE\u5916\u90E8\u8D44\u6E90\uFF08\u5185\u7F6E\u79C1\u7F51 IP \u9632\u62A4\u4E0E\u7F13\u5B58\uFF09\u3002";
 var HINT_FOLDERS = "\u9664\u5DE5\u4F5C\u533A\u3001\u4F1A\u8BDD\u4E34\u65F6\u76EE\u5F55\u4E0E /tmp \u5916\uFF0C\u5141\u8BB8 Load\u3001Snippet \u548C Image \u8BFB\u53D6\u7684\u989D\u5916\u76EE\u5F55\u8DEF\u5F84\uFF08\u591A\u4E2A\u76EE\u5F55\u7528\u82F1\u6587\u9017\u53F7\u6216\u6362\u884C\u5206\u9694\uFF09\u3002";
 function GenUiSettingsScreen({ theme }) {
@@ -23076,6 +23296,17 @@ function GenUiSettingsScreen({ theme }) {
         }
       )
     ] }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(SettingsSection, { title: "\u4FA7\u8FB9\u680F", children: /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(SettingsCard, { children: /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
+      SettingsSwitch,
+      {
+        label: "\u5728\u4FA7\u8FB9\u680F\u663E\u793A Gen-UI \u7EC4\u4EF6\u753B\u5ECA\u5165\u53E3",
+        hint: HINT_SIDEBAR,
+        value: values.sidebarItem,
+        onValueChange: (sidebarItem) => {
+          persist({ ...values, sidebarItem });
+        }
+      }
+    ) }) }),
     /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(SettingsSection, { title: "\u7F51\u7EDC\u4E0E\u5728\u7EBF\u68C0\u7D22", children: /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(SettingsCard, { children: /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
       SettingsSwitch,
       {
@@ -23215,7 +23446,7 @@ function apply(ctx) {
   const sendPromptToSession = async (sessionId, text4) => {
     const binding = sessionsSvc?.binding?.(sessionId);
     if (binding?.session?.prompt) {
-      await binding.session.prompt([{ type: "text", text: text4 }], "queue");
+      await binding.session.prompt([{ type: "text", text: text4 }], "steer");
     }
   };
   const openFileInSession = (sessionId, filePath2, line) => {
@@ -23626,18 +23857,43 @@ function apply(ctx) {
       }
     );
   }
-  anyCtx.slots.inject(
-    "sidebar.panellist",
-    () => anyCtx.slots.register(
-      {
-        name: "sidebar.panellist",
-        id: "genui-gallery",
-        order: 30,
-        label: () => "Gen-UI \u7EC4\u4EF6\u753B\u5ECA"
-      },
-      GalleryPanelIcon
-    )
-  );
+  anyCtx.slots.inject("sidebar.panellist", () => {
+    let disposeSidebarEntry;
+    const syncSidebarEntry = (visible) => {
+      if (visible) {
+        if (!disposeSidebarEntry) {
+          const off = anyCtx.slots.register(
+            {
+              name: "sidebar.panellist",
+              id: "genui-gallery",
+              order: 30,
+              label: () => "Gen-UI \u7EC4\u4EF6\u753B\u5ECA"
+            },
+            GalleryPanelIcon
+          );
+          disposeSidebarEntry = typeof off === "function" ? off : () => void 0;
+        }
+        return;
+      }
+      if (disposeSidebarEntry) {
+        const prev = disposeSidebarEntry;
+        disposeSidebarEntry = void 0;
+        try {
+          prev();
+        } catch {
+        }
+      }
+    };
+    syncSidebarEntry(true);
+    const unsubscribeSettings = subscribeGenUiSettings((settings) => {
+      syncSidebarEntry(settings.sidebarItem !== false);
+    });
+    void fetchGenUiSettings().then((settings) => syncSidebarEntry(settings.sidebarItem !== false)).catch(() => void 0);
+    return () => {
+      unsubscribeSettings();
+      syncSidebarEntry(false);
+    };
+  });
   anyCtx.slots.inject(
     "main",
     () => anyCtx.slots.register(

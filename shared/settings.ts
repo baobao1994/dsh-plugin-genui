@@ -5,6 +5,7 @@ export const genuiSettingsSchema = z.object({
   autoRepair: z.boolean().default(true),
   webLookups: z.boolean().default(true),
   extraFolders: z.string().default(""),
+  sidebarItem: z.boolean().default(true),
 });
 
 export type GenUiSettings = z.infer<typeof genuiSettingsSchema>;
@@ -14,6 +15,7 @@ export const DEFAULT_GENUI_SETTINGS: GenUiSettings = {
   autoRepair: true,
   webLookups: true,
   extraFolders: "",
+  sidebarItem: true,
 };
 
 export const genuiSettings = {
@@ -36,6 +38,8 @@ export function normalizeSettings(input: unknown): GenUiSettings {
       typeof record.webLookups === "boolean" ? record.webLookups : DEFAULT_GENUI_SETTINGS.webLookups,
     extraFolders:
       typeof record.extraFolders === "string" ? record.extraFolders : DEFAULT_GENUI_SETTINGS.extraFolders,
+    sidebarItem:
+      typeof record.sidebarItem === "boolean" ? record.sidebarItem : DEFAULT_GENUI_SETTINGS.sidebarItem,
   };
 }
 

@@ -23,6 +23,9 @@ const HINT_INSTRUCTIONS =
 const HINT_REPAIR =
   "当回复中的 ```ui 代码块渲染报错时，自动向智能体追发一次修复请求。该追发会触发新一轮回复，结束后会话将重新标记为未读。";
 
+const HINT_SIDEBAR =
+  "关闭后隐藏左侧边栏的「Gen-UI 组件画廊」入口，仍可通过 /genui-gallery 命令随时打开画廊。";
+
 const HINT_LOOKUPS =
   "允许 ImageSearch（Wikimedia Commons）、Map（Photon 地理编码与 OpenStreetMap 瓦片）及外链 Image 通过本插件在 DSH 宿主端的服务端代理访问外部资源（内置私网 IP 防护与缓存）。";
 
@@ -77,6 +80,19 @@ export function GenUiSettingsScreen({ theme }: PluginSurfaceProps) {
             value={values.autoRepair}
             onValueChange={(autoRepair) => {
               persist({ ...values, autoRepair });
+            }}
+          />
+        </SettingsCard>
+      </SettingsSection>
+
+      <SettingsSection title="侧边栏">
+        <SettingsCard>
+          <SettingsSwitch
+            label="在侧边栏显示 Gen-UI 组件画廊入口"
+            hint={HINT_SIDEBAR}
+            value={values.sidebarItem}
+            onValueChange={(sidebarItem) => {
+              persist({ ...values, sidebarItem });
             }}
           />
         </SettingsCard>

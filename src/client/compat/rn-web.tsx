@@ -350,6 +350,8 @@ export const View = forwardRef<HTMLDivElement, ViewProps>(function View(
   );
 });
 
+export const SafeAreaView = View;
+
 export interface TextProps extends Omit<React.HTMLAttributes<HTMLSpanElement>, "style" | "onClick"> {
   style?: StyleProp<TextStyle>;
   numberOfLines?: number;
@@ -517,13 +519,23 @@ export function Pressable({
   );
 }
 
-export interface ScrollViewProps extends Omit<React.HTMLAttributes<HTMLDivElement>, "style"> {
+export interface ScrollEvent {
+  nativeEvent: {
+    contentOffset: { x: number; y: number };
+    contentSize: { width: number; height: number };
+    layoutMeasurement: { width: number; height: number };
+  };
+}
+
+export interface ScrollViewProps extends Omit<React.HTMLAttributes<HTMLDivElement>, "style" | "onScroll"> {
   style?: StyleProp<ViewStyle>;
   contentContainerStyle?: StyleProp<ViewStyle>;
   horizontal?: boolean;
   showsHorizontalScrollIndicator?: boolean;
   showsVerticalScrollIndicator?: boolean;
   onLayout?: (event: LayoutChangeEvent) => void;
+  onScroll?: (event: ScrollEvent) => void;
+  scrollEventThrottle?: number;
   scrollEnabled?: boolean;
   maximumZoomScale?: number;
   minimumZoomScale?: number;
@@ -539,6 +551,8 @@ export const ScrollView = forwardRef<HTMLDivElement, ScrollViewProps>(function S
     showsHorizontalScrollIndicator: _sh,
     showsVerticalScrollIndicator: _sv,
     onLayout,
+    onScroll,
+    scrollEventThrottle: _throttle,
     scrollEnabled = true,
     maximumZoomScale: _maxZoom,
     minimumZoomScale: _minZoom,
@@ -594,6 +608,19 @@ export const ScrollView = forwardRef<HTMLDivElement, ScrollViewProps>(function S
     minHeight: 0,
   });
 
+  const handleDomScroll = onScroll
+    ? (e: React.UIEvent<HTMLDivElement>) => {
+        const el = e.currentTarget;
+        onScroll({
+          nativeEvent: {
+            contentOffset: { x: el.scrollLeft, y: el.scrollTop },
+            contentSize: { width: el.scrollWidth, height: el.scrollHeight },
+            layoutMeasurement: { width: el.clientWidth, height: el.clientHeight },
+          },
+        });
+      }
+    : undefined;
+
   if (contentContainerStyle) {
     const innerCss = toCssStyle(contentContainerStyle, {
       display: "flex",
@@ -601,14 +628,14 @@ export const ScrollView = forwardRef<HTMLDivElement, ScrollViewProps>(function S
       boxSizing: "border-box",
     });
     return (
-      <div ref={setRef} style={outerCss} {...rest}>
+      <div ref={setRef} style={outerCss} onScroll={handleDomScroll} {...rest}>
         <div style={innerCss}>{children}</div>
       </div>
     );
   }
 
   return (
-    <div ref={setRef} style={outerCss} {...rest}>
+    <div ref={setRef} style={outerCss} onScroll={handleDomScroll} {...rest}>
       {children}
     </div>
   );
