@@ -17,6 +17,7 @@
 | `mermaid-state-diagram.png` | 第三轮：`Mermaid(code)` 用真实 Mermaid 13 渲染 `stateDiagram-v2`（含中文边标签） |
 | `scene3d-primitives.png` | 第三轮：`Scene3D(meshes)` 的五个 three.js 基础体；可拖拽旋转、滚轮缩放、双击复位 |
 | `katex-math.png` | 第三轮：`Math(tex, display: true)` 的 KaTeX 分式 / 求和公式；拖动 `$n` 后积分公式实时变化 |
+| `row-equal-height.png` | 追加修复：Row 示例三张 Metric 卡片高度对齐（原本 75 / 60 / 60 px，因为 note 长短不同）；Row / Grid 的所有 cell 现在都会撑满最高单元格 |
 
 ## 自测记录
 
@@ -50,4 +51,6 @@
     修了 `size: [0.9, 0.25]`（torus / cone / cylinder 两值尺寸）被误读为三元默认的 bug。
   - `Math`：KaTeX 0.19 公式 + 20 个 WOFF2 内嵌字体正常；点 + 后 n=3→4，积分结果 1/4→1/5。
   - `dist/client.js`：1.4 MB → 约 12 MB（4 个引擎同包；运行时动态 import，未用到时不执行）。
+- 追加：`Row` / `Grid` 等高修复（`client/components/layout.tsx`）—— 逐组 DOM 度量后，
+  卡片级高度差清零；只剩 Icon 的 16px svg 对 20px 行高属自然差异，不拉伸。
 - 截图是 1280×813 原始整页捕获的裁剪版（原始整页含左侧 DSH 边栏，未入库）。

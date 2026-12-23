@@ -323865,7 +323865,22 @@ function Row({ props }) {
         gap: compact ? 8 : 12,
         alignItems: "stretch"
       },
-      children: children3.map((child2, idx) => /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(View, { style: compact ? { width: "100%" } : { flex: 1, minWidth: 160 }, children: /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(RenderNode, { node: child2 }) }, `${child2.key}:${idx}`))
+      children: children3.map((child2, idx) => /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
+        View,
+        {
+          style: {
+            ...compact ? { width: "100%" } : { flex: 1, minWidth: 160 },
+            // The flex row stretches this wrapper to the tallest cell, but a
+            // column-flex child would only be its content height. A one-cell
+            // grid keeps cards / metrics inside a Row equal height.
+            display: "grid",
+            gridTemplateColumns: "minmax(0, 1fr)",
+            alignItems: "stretch"
+          },
+          children: /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(RenderNode, { node: child2 })
+        },
+        `${child2.key}:${idx}`
+      ))
     }
   );
 }
@@ -323883,7 +323898,14 @@ function Grid3({ props }) {
   for (let i3 = 0; i3 < children3.length; i3 += cols) {
     rows4.push(children3.slice(i3, i3 + cols));
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(View, { style: { gap: compact ? 8 : 10 }, children: rows4.map((row3, rIdx) => /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(View, { style: { flexDirection: compact ? "column" : "row", gap: compact ? 8 : 10 }, children: row3.map((child2, cIdx) => /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(View, { style: { flex: 1 }, children: /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(RenderNode, { node: child2 }) }, `${child2.key}:${cIdx}`)) }, rIdx)) });
+  return /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(View, { style: { gap: compact ? 8 : 10 }, children: rows4.map((row3, rIdx) => /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(View, { style: { flexDirection: compact ? "column" : "row", gap: compact ? 8 : 10 }, children: row3.map((child2, cIdx) => /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
+    View,
+    {
+      style: { flex: 1, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", alignItems: "stretch" },
+      children: /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(RenderNode, { node: child2 })
+    },
+    `${child2.key}:${cIdx}`
+  )) }, rIdx)) });
 }
 function Tabs({ props }) {
   const { theme: theme42 } = useUiRuntime();

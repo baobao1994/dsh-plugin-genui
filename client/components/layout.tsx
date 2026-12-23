@@ -58,7 +58,18 @@ export function Row({ props }: { props: Props }) {
       }}
     >
       {children.map((child, idx) => (
-        <View key={`${child.key}:${idx}`} style={compact ? { width: "100%" } : { flex: 1, minWidth: 160 }}>
+        <View
+          key={`${child.key}:${idx}`}
+          style={{
+            ...(compact ? { width: "100%" } : { flex: 1, minWidth: 160 }),
+            // The flex row stretches this wrapper to the tallest cell, but a
+            // column-flex child would only be its content height. A one-cell
+            // grid keeps cards / metrics inside a Row equal height.
+            display: "grid",
+            gridTemplateColumns: "minmax(0, 1fr)",
+            alignItems: "stretch",
+          }}
+        >
           <RenderNode node={child} />
         </View>
       ))}
@@ -90,7 +101,10 @@ export function Grid({ props }: { props: Props }) {
       {rows.map((row, rIdx) => (
         <View key={rIdx} style={{ flexDirection: compact ? "column" : "row", gap: compact ? 8 : 10 }}>
           {row.map((child, cIdx) => (
-            <View key={`${child.key}:${cIdx}`} style={{ flex: 1 }}>
+            <View
+              key={`${child.key}:${cIdx}`}
+              style={{ flex: 1, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", alignItems: "stretch" }}
+            >
               <RenderNode node={child} />
             </View>
           ))}

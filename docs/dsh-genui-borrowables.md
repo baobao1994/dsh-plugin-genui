@@ -131,3 +131,19 @@ port 自 `anh-chu/paseo-plugin-genui`）。
   测试 181 → 194（19 files）全通过，typecheck / build 通过；新增
   `shared/logic/heavy-renderers.test.ts` 12 用例。DSH 真实 UI 实测：ECharts canvas 正常、
   Mermaid 状态图正常、three scene 拖拽 + 滚轮正常、KaTeX 公式随 Slider 实时变化。
+
+### 5.1 追加：Row / Grid 等高修复（同日）
+
+反馈：三张 `Metric` 一排放置时，`note` 长短不同导致卡片高低不齐。根因：`Row` 外层虽然
+`alignItems: stretch`，但只拉长了 cell wrapper；wrapper 仍是列向 flex，子组件根节点没有
+`flex-grow`，高度仍是内容高度（例如 Row 示例 75 / 60 / 60 px）。
+
+修复：`client/components/layout.tsx` 给 `Row` / `Grid` 的每个 cell wrapper 加
+`display: grid; gridTemplateColumns: minmax(0, 1fr); alignItems: stretch`。cell 先被外层
+flex row 拉到最高行高，再由单格 grid 拉长子组件。列宽 / wrap / minWidth 160 / compact
+单列行为不变；`When` 返回多个 children 时仍会在单列里竖排。
+
+审计：在 DSH 画廊逐组切换 10 个分组，用 DOM 测量所有 `Row` / `Grid` cell 的 wrapper 与子节点
+高度。修复前 layout 组复现 2 处（Row 示例 75 / 60、Tabs 示例 75 / 60）；修复后无卡片级高度差。
+唯一剩下的是 Icon 示例中 16px 图标 SVG 对 20px 文本行的自然差（不是卡片，也不应强拉）。
+新增截图 `docs/screenshots/row-equal-height.png`。
