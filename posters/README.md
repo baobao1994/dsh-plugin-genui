@@ -8,6 +8,11 @@
 阅读顺序：认识改变（01–02）→ 日常交互（03–05）→ 重装引擎（06–09）→ 表单（10）→
 双主题（11）→ 总览与安装（12）。
 
+每张海报右上角都有账号角标：36px 圆头像 + `牛马集结`（14px / 800），与左侧 tag
+同一行（top 41 / right 36）。头像裁自 `remotion-videos/public/brand/niuma-icon-1024.png`
+的头部区域，保存在 `src/assets/niuma-avatar.png`，由 CSS 裁圆并加 2px 青绿描边；
+深色 `11-theme` 用浅色文字。头像保留了头部，和抖音主页里的圆头像一致。
+
 | 文件 | 主题 | 素材来源 |
 | --- | --- | --- |
 | `01-cover.png` | 封面：「别再啃 AI 文字墙了！」+ ECharts / Mermaid / Scene3D / KaTeX 四个 pill | 参考封面骨架，文字已改为本轮版本 |

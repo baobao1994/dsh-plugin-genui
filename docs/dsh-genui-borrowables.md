@@ -171,3 +171,13 @@ flex row 拉到最高行高，再由单格 grid 拉长子组件。列宽 / wrap 
 SVG 容器上加 `textAlign: "center"`（保留 `overflowX: "auto"`），图会按内容宽度居中，
 超宽图仍可横向滚动。重新截 `docs/screenshots/mermaid-state-diagram.png`（960×610）并只重出
 `posters/07-mermaid.png`。其它海报未动。
+
+### 5.4 右上角「牛马集结」账号角标
+
+用户确认在 12 张海报的右上角统一加「圆头像 + 牛马集结」，样式参考
+`remotion-videos` 里的抖音主页截图：头像用 `public/brand/niuma-icon-1024.png`
+（不是 `niuma-logo.png`），裁头部方图后由 CSS 裁圆，加 2px 青绿描边。
+落盘 `posters/src/assets/niuma-avatar.png`（320×320）；共用 CSS 在 `poster.css`：
+`top 41 / right 36`（与左侧 tag 同行）、36px 头像、14px/800 名称、深色主题换浅字。
+12 张页面都插入同一 `.poster-brand` 结构并全部重渲染；不包含截图里的
+「全球 AI 应用 · 十一月」副标。

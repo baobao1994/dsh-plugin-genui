@@ -21,7 +21,7 @@
 
 ## 宣传素材
 
-- **海报（全套 12 张）**：`posters/01-cover.png` ~ `12-gallery.png`，1080×1440、3:4，沿用同系列绿调设计系统。顺序为：封面 → Before/After → Slider/Decision → 计划审批与队列 → 中文地图旅行 → EChart → Mermaid → Scene3D → KaTeX → Checklist/Form → 双主题 → 94/185 总览与安装。
+- **海报（全套 12 张）**：`posters/01-cover.png` ~ `12-gallery.png`，1080×1440、3:4，沿用同系列绿调设计系统。顺序为：封面 → Before/After → Slider/Decision → 计划审批与队列 → 中文地图旅行 → EChart → Mermaid → Scene3D → KaTeX → Checklist/Form → 双主题 → 94/185 总览与安装。每张右上角带「牛马集结」圆头像账号角标（头像取 `remotion-videos` 的 `niuma-icon-1024.png`）。
 - 详见 [`posters/README.md`](posters/README.md) 与配文 [`posters/copywriting.md`](posters/copywriting.md)；用 headless Chrome 从 `posters/src/pages/` 重新出图：`node posters/src/render.mjs`。
 - 本轮不做视频，也不包含录屏脚本。
 

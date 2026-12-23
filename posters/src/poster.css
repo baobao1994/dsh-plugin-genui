@@ -373,3 +373,35 @@ body {
   font-variant-ligatures: none;
 }
 .hairline { height: 1px; background: rgba(20, 22, 21, 0.07); }
+
+/* ---------- 右上角账号角标 ---------- */
+.poster-brand {
+  position: absolute;
+  top: 41px;
+  right: 36px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  z-index: 5;
+  pointer-events: none;
+}
+.poster-brand .avatar {
+  display: block;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid #58CDB7;
+  background: #102C2A;
+  box-shadow: 0 0 0 2px rgba(88, 205, 183, 0.2), 0 2px 8px rgba(15, 23, 20, 0.18);
+}
+.poster-brand .name {
+  color: #1D2A24;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+.theme-dark .poster-brand .name { color: #F0F7F3; }
