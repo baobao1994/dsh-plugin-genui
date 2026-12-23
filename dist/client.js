@@ -3231,12 +3231,12 @@ var COMPONENTS = {
   Choice: {
     group: "Inputs",
     params: [{ name: "value", kind: "binding", holds: "scalar" }, { name: "options", kind: "list" }, label],
-    summary: "short options"
+    summary: "single-select short options"
   },
   Radio: {
     group: "Inputs",
     params: [{ name: "value", kind: "binding", holds: "scalar" }, { name: "options", kind: "list" }, label],
-    summary: "{value,detail} options"
+    summary: "single-select; one clickable row per option: {value, detail?}"
   },
   Select: {
     group: "Inputs",
@@ -3245,8 +3245,13 @@ var COMPONENTS = {
   },
   Checklist: {
     group: "Inputs",
-    params: [{ name: "value", kind: "binding", holds: "list" }, { name: "options", kind: "list" }, label],
-    summary: "multi-select, state []"
+    params: [
+      { name: "value", kind: "binding", holds: "list" },
+      { name: "options", kind: "list" },
+      label,
+      { name: "max", kind: "number", optional: true }
+    ],
+    summary: "multi-select: state must start []; options are strings or {value,label?,detail?,meta?,icon?,recommended?,disabled?,reason?}; the whole row is clickable and carries its own description; max: N caps picks"
   },
   ListEditor: {
     group: "Inputs",
@@ -3425,7 +3430,7 @@ var COMPONENTS = {
   OptionCards: {
     group: "Inputs",
     params: [{ name: "value", kind: "binding" }, { name: "options", kind: "list" }, label, comments],
-    summary: "picture or detail options {value, title?, detail?, image?, icon?}; a list state picks several"
+    summary: "picture or detail cards {value, title?, detail?, image?, icon?}; a list state picks several; use Choice/Checklist for dense lists"
   },
   Swatches: {
     group: "Inputs",
@@ -3444,7 +3449,7 @@ var COMPONENTS = {
   FollowUps: {
     group: "Inputs",
     params: [{ name: "prompts", kind: "list" }],
-    summary: "suggested next questions; a tap sends one"
+    summary: "single-click suggested next questions; a tap sends one \u2014 for choosing several items after a summary use Checklist + Form/Button instead"
   },
   Walkthrough: {
     group: "Widgets",
@@ -6301,6 +6306,170 @@ function evaluate(program, state, data = NO_DATA) {
   return { roots, diagnostics: interpreter.diagnostics.items };
 }
 
+// shared/logic/values.ts
+function isObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function asRecord(value) {
+  if (!isObject(value)) return null;
+  if ("kind" in value && (value.kind === "node" || value.kind === "action" || value.kind === "binding")) {
+    return null;
+  }
+  return value;
+}
+function isNode2(value) {
+  return isObject(value) && value.kind === "node" && typeof value.type === "string" && typeof value.key === "string" && isObject(value.props);
+}
+function isBinding(value) {
+  return isObject(value) && value.kind === "binding" && typeof value.name === "string" && "value" in value;
+}
+function isAction2(value) {
+  if (!isObject(value) || value.kind !== "action") return false;
+  switch (value.type) {
+    case "send":
+    case "copy":
+    case "queue":
+      return typeof value.text === "string";
+    case "openUrl":
+      return typeof value.url === "string";
+    case "set":
+      return typeof value.name === "string" && "value" in value;
+    default:
+      return false;
+  }
+}
+function isScalar(value) {
+  return value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+}
+function text(value) {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return "";
+}
+function optionalText(value) {
+  return value === void 0 || value === null ? null : text(value);
+}
+function finiteNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+function list(value) {
+  return Array.isArray(value) ? value : [];
+}
+function nodes(value) {
+  return list(value).filter(isNode2);
+}
+var TONE_TEXT = {
+  neutral: "",
+  good: "text-success",
+  warn: "text-warning-text",
+  bad: "text-destructive",
+  info: "text-[var(--color-timeline-accent,var(--primary))]"
+};
+function tone2(value) {
+  return typeof value === "string" && Object.hasOwn(TONE_TEXT, value) ? value : "neutral";
+}
+var NUMBER_FORMAT = new Intl.NumberFormat("en-US", {
+  maximumFractionDigits: 2
+});
+function formatNumber(value) {
+  return NUMBER_FORMAT.format(value);
+}
+
+// shared/logic/fieldLogic.ts
+function decimals(value) {
+  if (!Number.isFinite(value)) return 0;
+  const [mantissa = "", exponent = "0"] = String(value).split("e");
+  const fraction = mantissa.split(".")[1]?.length ?? 0;
+  return Math.max(0, fraction - Number(exponent));
+}
+var MAX_DECIMALS = 10;
+function stepRange(min, max, step) {
+  const low = finiteNumber(min);
+  const high = finiteNumber(max);
+  const size = finiteNumber(step);
+  return {
+    min: low,
+    max: high === null || low === null ? high : Math.max(low, high),
+    step: size !== null && size > 0 ? size : 1
+  };
+}
+function clampToRange(value, range) {
+  const floor = range.min ?? -Infinity;
+  const ceiling = range.max ?? Infinity;
+  return Math.min(ceiling, Math.max(floor, value));
+}
+function stepPrecision(value, range) {
+  return Math.min(
+    MAX_DECIMALS,
+    Math.max(decimals(range.step), decimals(range.min ?? 0), decimals(range.max ?? 0), decimals(value))
+  );
+}
+function stepBy(value, count2, range) {
+  const moved = clampToRange(Number((value + count2 * range.step).toFixed(stepPrecision(value, range))), range);
+  return Number.isFinite(moved) ? moved : value;
+}
+function stepperValue(state, range) {
+  return clampToRange(finiteNumber(state) ?? range.min ?? 0, range);
+}
+function radioOptions(options) {
+  return list(options).flatMap((option) => {
+    if (isScalar(option)) return [{ value: option, detail: null }];
+    if (!isObject(option) || !isScalar(option.value)) return [];
+    const detail = isScalar(option.detail) ? optionalText(option.detail) : null;
+    return [{ value: option.value, detail: detail === "" ? null : detail }];
+  });
+}
+function checklistField(value) {
+  const shown = optionalText(value);
+  return shown === null || shown.trim() === "" ? null : shown.trim();
+}
+function checklistOptions(options) {
+  if (!Array.isArray(options)) return null;
+  return list(options).flatMap((option) => {
+    if (isScalar(option)) {
+      if (option === null) return [];
+      return [{
+        value: option,
+        label: String(option),
+        detail: null,
+        meta: null,
+        icon: null,
+        recommended: false,
+        disabled: false,
+        reason: null
+      }];
+    }
+    if (!isObject(option)) return [];
+    const entry = option;
+    const label5 = checklistField(entry.label) ?? checklistField(entry.title);
+    const value = isScalar(entry.value) && entry.value !== null ? entry.value : label5;
+    if (value === null || value === void 0) return [];
+    const detail = checklistField(entry.detail) ?? checklistField(entry.hint);
+    return [{
+      value,
+      label: label5 ?? String(value),
+      detail: detail === "" ? null : detail,
+      meta: checklistField(entry.meta),
+      icon: checklistField(entry.icon),
+      recommended: entry.recommended === true,
+      disabled: entry.disabled === true,
+      reason: checklistField(entry.reason)
+    }];
+  });
+}
+function itemText(value) {
+  if (value === null) return "None";
+  return isScalar(value) ? String(value) : JSON.stringify(value);
+}
+function itemProblem(items, draft4, except = -1) {
+  const item = draft4.trim();
+  if (item === "") return "empty";
+  return items.some((existing, index) => index !== except && itemText(existing) === item) ? "duplicate" : null;
+}
+function addItem(items, draft4) {
+  return itemProblem(items, draft4) === null ? [...items, draft4.trim()] : null;
+}
+
 // shared/core/form.ts
 var FIELDS = {
   Slider: true,
@@ -6320,10 +6489,10 @@ var FIELDS = {
   Swatches: true
 };
 var NUMBER2 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
-function isNode2(value) {
+function isNode3(value) {
   return typeof value === "object" && value !== null && "kind" in value && value.kind === "node";
 }
-function isBinding(value) {
+function isBinding2(value) {
   return typeof value === "object" && value !== null && "kind" in value && value.kind === "binding";
 }
 function answer(value) {
@@ -6334,18 +6503,25 @@ function answer(value) {
   if (Array.isArray(value)) return value.map(answer).filter((item) => item !== "").join(", ");
   return JSON.stringify(value);
 }
+function checklistAnswer(node, value) {
+  if (node.type !== "Checklist" || !Array.isArray(value)) return value;
+  const labels3 = /* @__PURE__ */ new Map();
+  for (const option of checklistOptions(node.props.options) ?? []) labels3.set(option.value, option.label);
+  return value.map((picked) => labels3.get(picked) ?? picked);
+}
 function collect(value, lines) {
   if (Array.isArray(value)) {
     for (const item of value) collect(item, lines);
     return;
   }
-  if (!isNode2(value)) return;
+  if (!isNode3(value)) return;
   const binding = value.props.value;
-  if (value.type !== "Error" && value.type !== "Loading" && FIELDS[value.type] && isBinding(binding)) {
+  if (value.type !== "Error" && value.type !== "Loading" && FIELDS[value.type] && isBinding2(binding)) {
     const label5 = typeof value.props.label === "string" ? value.props.label.trim() : "";
     const given = value.type === "Rating" && binding.value === 0 ? null : binding.value;
+    const readable = checklistAnswer(value, given);
     const name2 = label5 || binding.name;
-    lines.push(`${name2}${/[?:]$/.test(name2) ? "" : ":"} ${answer(given) || "\u2014"}`);
+    lines.push(`${name2}${/[?:]$/.test(name2) ? "" : ":"} ${answer(readable) || "\u2014"}`);
     return;
   }
   for (const prop of Object.values(value.props)) collect(prop, lines);
@@ -13773,75 +13949,6 @@ var styles = StyleSheet.create({
 // client/components/content.tsx
 var import_react13 = __toESM(require("react"), 1);
 
-// shared/logic/values.ts
-function isObject(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function asRecord(value) {
-  if (!isObject(value)) return null;
-  if ("kind" in value && (value.kind === "node" || value.kind === "action" || value.kind === "binding")) {
-    return null;
-  }
-  return value;
-}
-function isNode3(value) {
-  return isObject(value) && value.kind === "node" && typeof value.type === "string" && typeof value.key === "string" && isObject(value.props);
-}
-function isBinding2(value) {
-  return isObject(value) && value.kind === "binding" && typeof value.name === "string" && "value" in value;
-}
-function isAction2(value) {
-  if (!isObject(value) || value.kind !== "action") return false;
-  switch (value.type) {
-    case "send":
-    case "copy":
-    case "queue":
-      return typeof value.text === "string";
-    case "openUrl":
-      return typeof value.url === "string";
-    case "set":
-      return typeof value.name === "string" && "value" in value;
-    default:
-      return false;
-  }
-}
-function isScalar(value) {
-  return value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean";
-}
-function text(value) {
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
-  return "";
-}
-function optionalText(value) {
-  return value === void 0 || value === null ? null : text(value);
-}
-function finiteNumber(value) {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-function list(value) {
-  return Array.isArray(value) ? value : [];
-}
-function nodes(value) {
-  return list(value).filter(isNode3);
-}
-var TONE_TEXT = {
-  neutral: "",
-  good: "text-success",
-  warn: "text-warning-text",
-  bad: "text-destructive",
-  info: "text-[var(--color-timeline-accent,var(--primary))]"
-};
-function tone2(value) {
-  return typeof value === "string" && Object.hasOwn(TONE_TEXT, value) ? value : "neutral";
-}
-var NUMBER_FORMAT = new Intl.NumberFormat("en-US", {
-  maximumFractionDigits: 2
-});
-function formatNumber(value) {
-  return NUMBER_FORMAT.format(value);
-}
-
 // shared/logic/content-model.ts
 function keyValuePairs(pairs) {
   if (pairs === void 0 || pairs === null) return [];
@@ -13850,13 +13957,13 @@ function keyValuePairs(pairs) {
     for (const entry of pairs) {
       if (Array.isArray(entry)) {
         if (entry.length > 0) result.push([text(entry[0]), entry[1] ?? null]);
-      } else if (isObject(entry) && !isNode3(entry) && ("label" in entry || "key" in entry)) {
+      } else if (isObject(entry) && !isNode2(entry) && ("label" in entry || "key" in entry)) {
         result.push([text(entry.label ?? entry.key), entry.value ?? null]);
       }
     }
     return result.length > 0 || pairs.length === 0 ? result : null;
   }
-  if (isObject(pairs) && !isNode3(pairs)) return Object.entries(pairs);
+  if (isObject(pairs) && !isNode2(pairs)) return Object.entries(pairs);
   return null;
 }
 function timelineEntries(items) {
@@ -13867,7 +13974,7 @@ function timelineEntries(items) {
       if (title2 !== "") entries2.push({ time: null, title: title2, detail: null, tone: "neutral" });
       continue;
     }
-    if (!isObject(item) || isNode3(item)) continue;
+    if (!isObject(item) || isNode2(item)) continue;
     const time = optionalText(item.time ?? item.date ?? null);
     const title = text(item.title ?? item.label ?? null);
     const detail = optionalText(item.detail ?? null);
@@ -13914,7 +14021,7 @@ function addItems(parent, items, withPaths) {
       addPath(parent, item, withPaths);
       continue;
     }
-    if (!isObject(item) || isNode3(item)) continue;
+    if (!isObject(item) || isNode2(item)) continue;
     const label5 = text(item.label ?? item.name ?? null).trim();
     if (label5 === "") continue;
     const seen = parent.labelCounts.get(label5) ?? 0;
@@ -13979,7 +14086,7 @@ function visibleRows(roots, isOpen) {
 
 // shared/logic/explain-logic.ts
 function detailParts(value) {
-  if (isNode3(value)) return [value];
+  if (isNode2(value)) return [value];
   if (isScalar(value)) {
     const body = text(value).trim();
     return body === "" ? [] : [body];
@@ -14494,7 +14601,7 @@ function sourceLinks(items) {
   items.forEach((item, index) => {
     const number = index + 1;
     const last = index === items.length - 1;
-    const fields = typeof item === "string" ? { url: item } : isObject(item) && !isNode3(item) ? item : null;
+    const fields = typeof item === "string" ? { url: item } : isObject(item) && !isNode2(item) ? item : null;
     if (fields === null) {
       out.push({ ok: false, number, error: "Each source must be an https URL or {url, title?, note?}" });
       return;
@@ -14533,7 +14640,7 @@ function hotspotPoints(items) {
   const problems = [];
   items.forEach((item, index) => {
     const last = index === items.length - 1;
-    if (!isObject(item) || isNode3(item)) {
+    if (!isObject(item) || isNode2(item)) {
       problems.push(`Point ${index + 1} must be {x, y, title, text?}`);
       return;
     }
@@ -15561,7 +15668,7 @@ function KeyValue({ props }) {
           },
           children: [
             /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12.5, flexShrink: 0 }, children: k }),
-            isNode3(v) ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(RenderNode, { node: v }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+            isNode2(v) ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(RenderNode, { node: v }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
               Text,
               {
                 selectable: true,
@@ -15824,7 +15931,7 @@ function List2({ props }) {
                   shown.detail ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(InlineMarkdown, { text: shown.detail, theme }) }) : null
                 ] })
               ] }),
-              item.value !== null ? isNode3(item.value) ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(RenderNode, { node: item.value }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Text, { style: { color: toneColor(theme, t), fontSize: 12.5, fontWeight: "500" }, children: text(item.value) }) : null
+              item.value !== null ? isNode2(item.value) ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(RenderNode, { node: item.value }) : /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(Text, { style: { color: toneColor(theme, t), fontSize: 12.5, fontWeight: "500" }, children: text(item.value) }) : null
             ]
           }
         );
@@ -15940,7 +16047,7 @@ function percentages(values) {
 var COL_MIN = 96;
 var COL_RATIO_MAX = 3;
 function cellLength(value) {
-  if (isNode3(value)) return 8;
+  if (isNode2(value)) return 8;
   const t = text(value);
   return Math.max(...t.split("\n").map((line) => line.length), 1);
 }
@@ -16053,7 +16160,7 @@ function Table({ props }) {
                 }
               ),
               normalizedRows.map((cells, rIdx) => {
-                const first3 = isNode3(cells[0]) ? "" : text(cells[0]);
+                const first3 = isNode2(cells[0]) ? "" : text(cells[0]);
                 const controls = feedback.controls(rIdx, `row ${rIdx + 1}${first3 ? ` (${first3})` : ""}`, {});
                 return /* @__PURE__ */ (0, import_jsx_runtime8.jsxs)(
                   View,
@@ -16070,8 +16177,8 @@ function Table({ props }) {
                           View,
                           {
                             style: cellStyle(cIdx),
-                            children: isNode3(cell) ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(RenderNode, { node: cell }) : Array.isArray(cell) ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(View, { style: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }, children: cell.map(
-                              (part, partIdx) => isNode3(part) ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(RenderNode, { node: part }, partIdx) : /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Text, { selectable: true, style: { color: theme.colors.foreground, fontSize: 12.5 }, children: text(part) }, partIdx)
+                            children: isNode2(cell) ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(RenderNode, { node: cell }) : Array.isArray(cell) ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(View, { style: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 4 }, children: cell.map(
+                              (part, partIdx) => isNode2(part) ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(RenderNode, { node: part }, partIdx) : /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Text, { selectable: true, style: { color: theme.colors.foreground, fontSize: 12.5 }, children: text(part) }, partIdx)
                             ) }) : /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Text, { selectable: true, style: { color: theme.colors.foreground, fontSize: 12.5, flexShrink: 1 }, children: text(cell) })
                           },
                           cIdx
@@ -16665,7 +16772,7 @@ function Tree({ props }) {
                 ),
                 /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Text, { selectable: true, style: { color: theme.colors.foreground, fontFamily: "monospace", fontSize: 12 }, children: item.label })
               ] }),
-              item.note !== null ? isNode3(item.note) ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(RenderNode, { node: item.note }) : /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: text(item.note) }) : null
+              item.note !== null ? isNode2(item.note) ? /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(RenderNode, { node: item.note }) : /* @__PURE__ */ (0, import_jsx_runtime8.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: text(item.note) }) : null
             ]
           },
           item.id
@@ -18598,7 +18705,7 @@ function Diagram({ props }) {
             /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Pressable, { onPress: () => setSelectedDetail(null), children: /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(Icon2, { name: "X", size: 13, color: theme.colors.foregroundMuted }) })
           ] }),
           selectedDetail.parts.map(
-            (part, idx) => typeof part === "string" ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(MarkdownText, { text: part, theme, compact }, idx) : isNode3(part) ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(RenderNode, { node: part }, idx) : null
+            (part, idx) => typeof part === "string" ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(MarkdownText, { text: part, theme, compact }, idx) : isNode2(part) ? /* @__PURE__ */ (0, import_jsx_runtime10.jsx)(RenderNode, { node: part }, idx) : null
           )
         ]
       }
@@ -18887,6 +18994,11 @@ function togglePick(picked, option, options) {
     ...picked.filter((value) => !options.includes(value))
   ];
 }
+function boundedTogglePick(picked, option, options, max) {
+  if (picked.includes(option)) return togglePick(picked, option, options);
+  if (max !== null && max >= 1 && picked.length >= max) return [...picked];
+  return togglePick(picked, option, options);
+}
 function swatchColors(colors, isColor) {
   if (!Array.isArray(colors)) return null;
   const valid = [];
@@ -18959,63 +19071,6 @@ function followUpPrompts(prompts) {
   return out;
 }
 
-// shared/logic/fieldLogic.ts
-function decimals(value) {
-  if (!Number.isFinite(value)) return 0;
-  const [mantissa = "", exponent = "0"] = String(value).split("e");
-  const fraction = mantissa.split(".")[1]?.length ?? 0;
-  return Math.max(0, fraction - Number(exponent));
-}
-var MAX_DECIMALS = 10;
-function stepRange(min, max, step) {
-  const low = finiteNumber(min);
-  const high = finiteNumber(max);
-  const size = finiteNumber(step);
-  return {
-    min: low,
-    max: high === null || low === null ? high : Math.max(low, high),
-    step: size !== null && size > 0 ? size : 1
-  };
-}
-function clampToRange(value, range) {
-  const floor = range.min ?? -Infinity;
-  const ceiling = range.max ?? Infinity;
-  return Math.min(ceiling, Math.max(floor, value));
-}
-function stepPrecision(value, range) {
-  return Math.min(
-    MAX_DECIMALS,
-    Math.max(decimals(range.step), decimals(range.min ?? 0), decimals(range.max ?? 0), decimals(value))
-  );
-}
-function stepBy(value, count2, range) {
-  const moved = clampToRange(Number((value + count2 * range.step).toFixed(stepPrecision(value, range))), range);
-  return Number.isFinite(moved) ? moved : value;
-}
-function stepperValue(state, range) {
-  return clampToRange(finiteNumber(state) ?? range.min ?? 0, range);
-}
-function radioOptions(options) {
-  return list(options).flatMap((option) => {
-    if (isScalar(option)) return [{ value: option, detail: null }];
-    if (!isObject(option) || !isScalar(option.value)) return [];
-    const detail = isScalar(option.detail) ? optionalText(option.detail) : null;
-    return [{ value: option.value, detail: detail === "" ? null : detail }];
-  });
-}
-function itemText(value) {
-  if (value === null) return "None";
-  return isScalar(value) ? String(value) : JSON.stringify(value);
-}
-function itemProblem(items, draft4, except = -1) {
-  const item = draft4.trim();
-  if (item === "") return "empty";
-  return items.some((existing, index) => index !== except && itemText(existing) === item) ? "duplicate" : null;
-}
-function addItem(items, draft4) {
-  return itemProblem(items, draft4) === null ? [...items, draft4.trim()] : null;
-}
-
 // shared/logic/tableLayout.ts
 function computeFixedColumnWidths(columnCount, minColWidth, containerWidth, trailingWidth = 0) {
   if (columnCount <= 0) return [];
@@ -19071,7 +19126,7 @@ function FieldLabel({ label: label5, value }) {
 }
 function Slider({ props }) {
   const { theme, setValue } = useUiRuntime();
-  const binding = isBinding2(props.value) ? props.value : null;
+  const binding = isBinding(props.value) ? props.value : null;
   if (!binding) return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ErrorLine, { message: "Slider expects a $state binding" });
   const min = finiteNumber(props.min) ?? 0;
   const max = Math.max(min, finiteNumber(props.max) ?? 100);
@@ -19162,7 +19217,7 @@ function Slider({ props }) {
 }
 function Stepper({ props }) {
   const { theme, setValue } = useUiRuntime();
-  const binding = isBinding2(props.value) ? props.value : null;
+  const binding = isBinding(props.value) ? props.value : null;
   if (!binding) return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ErrorLine, { message: "Stepper expects a $state binding" });
   const range = stepRange(props.min, props.max, props.step);
   const current = stepperValue(binding.value, range);
@@ -19225,7 +19280,7 @@ function Stepper({ props }) {
 }
 function Toggle({ props }) {
   const { theme, setValue } = useUiRuntime();
-  const binding = isBinding2(props.value) ? props.value : null;
+  const binding = isBinding(props.value) ? props.value : null;
   if (!binding) return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ErrorLine, { message: "Toggle expects a $state binding" });
   const checked = Boolean(binding.value);
   const label5 = text(props.label);
@@ -19276,7 +19331,7 @@ function Toggle({ props }) {
 }
 function Choice({ props }) {
   const { theme, setValue } = useUiRuntime();
-  const binding = isBinding2(props.value) ? props.value : null;
+  const binding = isBinding(props.value) ? props.value : null;
   if (!binding) return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ErrorLine, { message: "Choice expects a $state binding" });
   const options = list(props.options).filter(isScalar);
   const label5 = optionalText(props.label);
@@ -19330,7 +19385,7 @@ function Choice({ props }) {
 }
 function Radio({ props }) {
   const { theme, setValue } = useUiRuntime();
-  const binding = isBinding2(props.value) ? props.value : null;
+  const binding = isBinding(props.value) ? props.value : null;
   if (!binding) return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ErrorLine, { message: "Radio expects a $state binding" });
   const options = radioOptions(props.options);
   const label5 = optionalText(props.label);
@@ -19396,44 +19451,111 @@ function Select({ props }) {
 }
 function Checklist({ props }) {
   const { theme, setValue } = useUiRuntime();
-  const binding = isBinding2(props.value) ? props.value : null;
+  const binding = isBinding(props.value) ? props.value : null;
   if (!binding) return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ErrorLine, { message: "Checklist expects a $state binding" });
   const picked = Array.isArray(binding.value) ? binding.value : [];
-  const options = list(props.options).filter(isScalar);
+  const options = checklistOptions(props.options);
+  if (!options) return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ErrorLine, { message: "Checklist expects a list of options" });
   const label5 = optionalText(props.label);
+  const maxNumber = finiteNumber(props.max);
+  const max = maxNumber === null ? null : Math.max(1, Math.round(maxNumber));
+  const atLimit = max !== null && picked.length >= max;
+  const optionValues = options.map((option) => option.value);
   return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(View, { style: { gap: 6 }, children: [
     /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(FieldLabel, { label: label5 }),
-    /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(View, { style: { gap: 6 }, children: options.map((opt, idx) => {
-      const checked = picked.includes(opt);
-      return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
-        Pressable,
-        {
-          accessibilityRole: "checkbox",
-          onPress: () => setValue(binding.name, togglePick(picked, opt, options)),
-          style: {
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 10,
-            paddingHorizontal: 10,
-            paddingVertical: 8,
-            borderRadius: 8,
-            borderWidth: StyleSheet.hairlineWidth,
-            borderColor: theme.colors.border,
-            backgroundColor: theme.colors.surface2
-          },
-          children: [
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(CheckBox, { checked }),
-            /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 13 }, children: itemText(opt) })
-          ]
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+      View,
+      {
+        style: {
+          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: theme.colors.border,
+          borderRadius: 10,
+          backgroundColor: theme.colors.surface1,
+          overflow: "hidden"
         },
-        idx
-      );
-    }) })
+        children: options.map((opt, idx) => {
+          const checked = picked.includes(opt.value);
+          const full = atLimit && !checked;
+          const unavailable = opt.disabled || full;
+          const iconName = opt.icon ? resolveIconName(opt.icon) ?? opt.icon : null;
+          return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(
+            Pressable,
+            {
+              accessibilityRole: "checkbox",
+              accessibilityState: { checked, disabled: unavailable },
+              accessibilityLabel: opt.label,
+              disabled: unavailable,
+              onPress: () => setValue(binding.name, boundedTogglePick(picked, opt.value, optionValues, max)),
+              style: {
+                flexDirection: "row",
+                alignItems: "flex-start",
+                gap: 10,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                borderTopWidth: idx === 0 ? 0 : StyleSheet.hairlineWidth,
+                borderTopColor: theme.colors.border,
+                borderLeftWidth: 3,
+                borderLeftColor: checked ? theme.colors.accent : "transparent",
+                backgroundColor: checked ? theme.colors.surface2 : "transparent",
+                opacity: opt.disabled ? 0.55 : full ? 0.62 : 1
+              },
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(View, { style: { paddingTop: 2 }, children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(CheckBox, { checked }) }),
+                /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(View, { style: { flex: 1, gap: 3 }, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(View, { style: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }, children: [
+                    iconName ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Icon2, { name: iconName, size: 14, color: theme.colors.accent }) : null,
+                    /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 13, fontWeight: checked ? "600" : "500" }, children: opt.label }),
+                    opt.recommended ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+                      View,
+                      {
+                        style: {
+                          paddingHorizontal: 6,
+                          paddingVertical: 1,
+                          borderRadius: 999,
+                          backgroundColor: theme.colors.surface2,
+                          borderWidth: StyleSheet.hairlineWidth,
+                          borderColor: theme.colors.border
+                        },
+                        children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Text, { style: { color: theme.colors.accent, fontSize: 10.5, fontWeight: "600" }, children: "Recommended" })
+                      }
+                    ) : null,
+                    opt.meta ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+                      Text,
+                      {
+                        style: {
+                          marginLeft: "auto",
+                          color: theme.colors.foregroundMuted,
+                          fontSize: 11,
+                          fontFamily: "monospace"
+                        },
+                        children: opt.meta
+                      }
+                    ) : null
+                  ] }),
+                  opt.detail ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(InlineMarkdown, { text: opt.detail, theme }) }) : null,
+                  opt.disabled && opt.reason ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Text, { style: { color: theme.colors.statusWarning, fontSize: 11.5 }, children: opt.reason }) : null
+                ] })
+              ]
+            },
+            idx
+          );
+        })
+      }
+    ),
+    /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: [
+        picked.length,
+        " selected",
+        max !== null ? ` / ${max}` : "",
+        atLimit ? " \xB7 limit reached" : ""
+      ] }),
+      picked.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Pressable, { accessibilityRole: "button", onPress: () => setValue(binding.name, []), children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Text, { style: { color: theme.colors.accent, fontSize: 11.5 }, children: "Clear" }) }) : null
+    ] })
   ] });
 }
 function ListEditor({ props }) {
   const { theme, setValue } = useUiRuntime();
-  const binding = isBinding2(props.value) ? props.value : null;
+  const binding = isBinding(props.value) ? props.value : null;
   const [draft4, setDraft] = (0, import_react17.useState)("");
   if (!binding) return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ErrorLine, { message: "ListEditor expects a $state binding" });
   const items = Array.isArray(binding.value) ? binding.value : [];
@@ -19514,7 +19636,7 @@ function ListEditor({ props }) {
 }
 function Input({ props }) {
   const { theme, setValue } = useUiRuntime();
-  const binding = isBinding2(props.value) ? props.value : null;
+  const binding = isBinding(props.value) ? props.value : null;
   if (!binding) return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ErrorLine, { message: "Input expects a $state binding" });
   const label5 = optionalText(props.label);
   const placeholder = optionalText(props.placeholder) ?? "";
@@ -19543,7 +19665,7 @@ function Input({ props }) {
 }
 function TextArea({ props }) {
   const { theme, setValue } = useUiRuntime();
-  const binding = isBinding2(props.value) ? props.value : null;
+  const binding = isBinding(props.value) ? props.value : null;
   if (!binding) return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ErrorLine, { message: "TextArea expects a $state binding" });
   const label5 = optionalText(props.label);
   const placeholder = optionalText(props.placeholder) ?? "";
@@ -19579,7 +19701,7 @@ function DateInput({ props }) {
 }
 function Rating({ props }) {
   const { theme, setValue } = useUiRuntime();
-  const binding = isBinding2(props.value) ? props.value : null;
+  const binding = isBinding(props.value) ? props.value : null;
   if (!binding) return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ErrorLine, { message: "Rating expects a $state binding" });
   const max = Math.max(1, Math.min(10, Math.round(finiteNumber(props.max) ?? 5)));
   const current = Math.round(finiteNumber(binding.value) ?? 0);
@@ -19605,7 +19727,7 @@ function Rating({ props }) {
 function OptionCards({ props }) {
   const { theme, compact, setValue } = useUiRuntime();
   const feedback = useItemFeedback(`options:${propsKey(props.options)}`, { comments: props.comments === true, editable: false });
-  const binding = isBinding2(props.value) ? props.value : null;
+  const binding = isBinding(props.value) ? props.value : null;
   if (!binding) return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ErrorLine, { message: "OptionCards expects a $state binding" });
   const options = cardOptions(props.options);
   if (!options) return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ErrorLine, { message: "OptionCards expects a list of options" });
@@ -19665,7 +19787,7 @@ function OptionCards({ props }) {
 }
 function Swatches({ props }) {
   const { theme, setValue } = useUiRuntime();
-  const binding = isBinding2(props.value) ? props.value : null;
+  const binding = isBinding(props.value) ? props.value : null;
   const parsed = swatchColors(props.colors, (c) => /^#([0-9a-f]{3,8})$|^(rgb|hsl|oklch|[a-z]+)$/i.test(c));
   if (!parsed) return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ErrorLine, { message: "Swatches expects a list of colors" });
   const label5 = optionalText(props.label);
@@ -19715,7 +19837,7 @@ function Swatches({ props }) {
 function EditableTable({ props }) {
   const { theme, setValue } = useUiRuntime();
   const [containerWidth, setContainerWidth] = (0, import_react17.useState)(0);
-  const binding = isBinding2(props.value) ? props.value : null;
+  const binding = isBinding(props.value) ? props.value : null;
   if (!binding) return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ErrorLine, { message: "EditableTable expects a $state binding" });
   const rows = tableRows(binding.value);
   if (rows === null) return /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(ErrorLine, { message: "EditableTable state must be a list of objects" });
@@ -23446,7 +23568,7 @@ function apply(ctx) {
   const sendPromptToSession = async (sessionId, text4) => {
     const binding = sessionsSvc?.binding?.(sessionId);
     if (binding?.session?.prompt) {
-      await binding.session.prompt([{ type: "text", text: text4 }], "steer");
+      await binding.session.prompt([{ type: "text", text: text4 }], "queue");
     }
   };
   const openFileInSession = (sessionId, filePath2, line) => {

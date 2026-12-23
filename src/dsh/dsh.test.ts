@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { agentStorageDir } from "../../server/data-source";
 import { createRenderUiTool } from "../../server/render-tool";
@@ -746,7 +747,7 @@ describe("web net proxy resolution & refusal", () => {
 
 describe("dsh 0.3 / cordis 4.2 compatibility", () => {
   it("declares engines.dsh compatible with both 0.2.x and 0.3.x (including rc prereleases)", async () => {
-    const pkgPath = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../package.json");
+    const pkgPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../package.json");
     const raw = await import("node:fs/promises").then((fs) => fs.readFile(pkgPath, "utf8"));
     const pkg = JSON.parse(raw) as { engines?: { dsh?: string }; peerDependencies?: Record<string, string> };
     expect(pkg.engines?.dsh).toBe(">=0.2.1-rc.1 <0.4.0-0");

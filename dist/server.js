@@ -214,12 +214,12 @@ var COMPONENTS = {
   Choice: {
     group: "Inputs",
     params: [{ name: "value", kind: "binding", holds: "scalar" }, { name: "options", kind: "list" }, label],
-    summary: "short options"
+    summary: "single-select short options"
   },
   Radio: {
     group: "Inputs",
     params: [{ name: "value", kind: "binding", holds: "scalar" }, { name: "options", kind: "list" }, label],
-    summary: "{value,detail} options"
+    summary: "single-select; one clickable row per option: {value, detail?}"
   },
   Select: {
     group: "Inputs",
@@ -228,8 +228,13 @@ var COMPONENTS = {
   },
   Checklist: {
     group: "Inputs",
-    params: [{ name: "value", kind: "binding", holds: "list" }, { name: "options", kind: "list" }, label],
-    summary: "multi-select, state []"
+    params: [
+      { name: "value", kind: "binding", holds: "list" },
+      { name: "options", kind: "list" },
+      label,
+      { name: "max", kind: "number", optional: true }
+    ],
+    summary: "multi-select: state must start []; options are strings or {value,label?,detail?,meta?,icon?,recommended?,disabled?,reason?}; the whole row is clickable and carries its own description; max: N caps picks"
   },
   ListEditor: {
     group: "Inputs",
@@ -408,7 +413,7 @@ var COMPONENTS = {
   OptionCards: {
     group: "Inputs",
     params: [{ name: "value", kind: "binding" }, { name: "options", kind: "list" }, label, comments],
-    summary: "picture or detail options {value, title?, detail?, image?, icon?}; a list state picks several"
+    summary: "picture or detail cards {value, title?, detail?, image?, icon?}; a list state picks several; use Choice/Checklist for dense lists"
   },
   Swatches: {
     group: "Inputs",
@@ -427,7 +432,7 @@ var COMPONENTS = {
   FollowUps: {
     group: "Inputs",
     params: [{ name: "prompts", kind: "list" }],
-    summary: "suggested next questions; a tap sends one"
+    summary: "single-click suggested next questions; a tap sends one \u2014 for choosing several items after a summary use Checklist + Form/Button instead"
   },
   Walkthrough: {
     group: "Widgets",
@@ -2867,11 +2872,11 @@ function checkString(text, pos) {
   }
   return text;
 }
-function checkLength(list2, pos) {
-  if (list2.length > LIMITS.listLength) {
-    throw new RuntimeError(pos, `lists are limited to ${LIMITS.listLength} items (got ${list2.length})`);
+function checkLength(list3, pos) {
+  if (list3.length > LIMITS.listLength) {
+    throw new RuntimeError(pos, `lists are limited to ${LIMITS.listLength} items (got ${list3.length})`);
   }
-  return list2;
+  return list3;
 }
 function toText(value, pos) {
   if (value === null) return "";
@@ -2905,9 +2910,9 @@ function fmt(value, digits, most = 2) {
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   return fraction === void 0 ? grouped : `${grouped}.${fraction}`;
 }
-function at(list2, index) {
-  const from = Math.trunc(index) < 0 ? list2.length + Math.trunc(index) : Math.trunc(index);
-  return from >= 0 && from < list2.length ? list2[from] : null;
+function at(list3, index) {
+  const from = Math.trunc(index) < 0 ? list3.length + Math.trunc(index) : Math.trunc(index);
+  return from >= 0 && from < list3.length ? list3[from] : null;
 }
 function typeOf(value) {
   if (typeof value === "number" || typeof value === "string" || typeof value === "boolean") return typeof value;
@@ -3300,10 +3305,10 @@ var Interpreter = defineClass(
           positions.push(expr.pos);
           continue;
         }
-        const list2 = this.expr(expr.value, scope);
-        if (!isList(list2)) throw new RuntimeError(expr.pos, `\`...\` needs a list here, got ${describe2(list2)}`);
-        checkLength(list2, expr.pos);
-        for (const item of list2) {
+        const list3 = this.expr(expr.value, scope);
+        if (!isList(list3)) throw new RuntimeError(expr.pos, `\`...\` needs a list here, got ${describe2(list3)}`);
+        checkLength(list3, expr.pos);
+        for (const item of list3) {
           values.push(item);
           positions.push(expr.pos);
         }
@@ -3450,7 +3455,7 @@ var Interpreter = defineClass(
             return [...receiver].reverse();
           case "flat": {
             const depth = args.length > 0 ? numberAt(0) : 1;
-            const flatten = (list2, level) => checkLength(list2.flatMap((item) => isList(item) && level > 0 ? flatten(item, level - 1) : [item]), call.pos);
+            const flatten = (list3, level) => checkLength(list3.flatMap((item) => isList(item) && level > 0 ? flatten(item, level - 1) : [item]), call.pos);
             return flatten(receiver, depth);
           }
         }
@@ -3515,17 +3520,17 @@ var Interpreter = defineClass(
       throw new RuntimeError(call.pos, `\`${label5}\` is not available on ${describe2(receiver)}`);
     },
     /** A sorted copy; without a comparator, numbers sort numerically and anything else as text. */
-    sort(list2, call, scope) {
-      checkLength(list2, call.pos);
+    sort(list3, call, scope) {
+      checkLength(list3, call.pos);
       const fn = call.args[0] && functionArg(call.args[0], this.program.named, "sort");
       if (fn === void 0) {
-        return [...list2].sort(
+        return [...list3].sort(
           (a, b) => typeof a === "number" && typeof b === "number" ? a - b : toText(a, call.pos).localeCompare(toText(b, call.pos))
         );
       }
       if (fn.type !== "arrow") throw new RuntimeError(call.pos, "`.sort()` takes a function, as in `(a, b) => a.price - b.price`");
       const [aName, bName] = fn.params;
-      return [...list2].sort((a, b) => {
+      return [...list3].sort((a, b) => {
         let inner = scope;
         if (aName !== void 0) inner = { name: aName, value: a, parent: inner };
         if (bName !== void 0) inner = { name: bName, value: b, parent: inner };
@@ -3533,26 +3538,26 @@ var Interpreter = defineClass(
       });
     },
     /** `.reduce(fn, start?)`; without `start` the first item starts the total. */
-    reduce(list2, call, scope) {
-      checkLength(list2, call.pos);
+    reduce(list3, call, scope) {
+      checkLength(list3, call.pos);
       const fn = call.args[0] && functionArg(call.args[0], this.program.named, "reduce");
       if (fn?.type !== "arrow") throw new RuntimeError(call.pos, "`.reduce()` takes a function, as in `(total, x) => total + x.price, 0`");
-      if (call.args.length < 2 && list2.length === 0) {
+      if (call.args.length < 2 && list3.length === 0) {
         throw new RuntimeError(call.pos, "`.reduce()` on an empty list needs a starting value, as in `.reduce(f, 0)`");
       }
       const [totalName, itemName, indexName] = fn.params;
-      let total2 = call.args.length > 1 ? this.expr(call.args[1], scope) : list2[0];
-      for (let index = call.args.length > 1 ? 0 : 1; index < list2.length; index++) {
+      let total2 = call.args.length > 1 ? this.expr(call.args[1], scope) : list3[0];
+      for (let index = call.args.length > 1 ? 0 : 1; index < list3.length; index++) {
         let inner = scope;
         if (totalName !== void 0) inner = { name: totalName, value: total2, parent: inner };
-        if (itemName !== void 0) inner = { name: itemName, value: list2[index], parent: inner };
+        if (itemName !== void 0) inner = { name: itemName, value: list3[index], parent: inner };
         if (indexName !== void 0) inner = { name: indexName, value: index, parent: inner };
         total2 = this.expr(fn.body, inner);
       }
       return total2;
     },
-    lambdaMethod(list2, call, scope) {
-      checkLength(list2, call.pos);
+    lambdaMethod(list3, call, scope) {
+      checkLength(list3, call.pos);
       const fn = call.args[0] && functionArg(call.args[0], this.program.named, call.name);
       if (fn?.type !== "arrow") throw new RuntimeError(call.pos, `\`.${call.name}()\` takes a function, as in \`x => x.price\``);
       const [itemName, indexName] = fn.params;
@@ -3566,7 +3571,7 @@ var Interpreter = defineClass(
         case "map":
         case "flatMap": {
           const base = this.suffix;
-          const out = list2.map((item, index) => {
+          const out = list3.map((item, index) => {
             this.suffix = `${base}#${index}`;
             return apply2(item, index);
           });
@@ -3574,15 +3579,15 @@ var Interpreter = defineClass(
           return call.name === "map" ? out : checkLength(out.flatMap((item) => isList(item) ? item : [item]), call.pos);
         }
         case "findIndex":
-          return list2.findIndex((item, index) => truthy(apply2(item, index)));
+          return list3.findIndex((item, index) => truthy(apply2(item, index)));
         case "filter":
-          return list2.filter((item, index) => truthy(apply2(item, index)));
+          return list3.filter((item, index) => truthy(apply2(item, index)));
         case "find":
-          return list2.find((item, index) => truthy(apply2(item, index))) ?? null;
+          return list3.find((item, index) => truthy(apply2(item, index))) ?? null;
         case "some":
-          return list2.some((item, index) => truthy(apply2(item, index)));
+          return list3.some((item, index) => truthy(apply2(item, index)));
         default:
-          return list2.every((item, index) => truthy(apply2(item, index)));
+          return list3.every((item, index) => truthy(apply2(item, index)));
       }
     }
   }
@@ -3617,6 +3622,11 @@ function evaluate(program, state, data = NO_DATA) {
   }
   return { roots, diagnostics: interpreter.diagnostics.items };
 }
+
+// shared/logic/values.ts
+var NUMBER_FORMAT = new Intl.NumberFormat("en-US", {
+  maximumFractionDigits: 2
+});
 
 // shared/core/form.ts
 var NUMBER3 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
@@ -4032,9 +4042,9 @@ function emptyCounts() {
   return { passed: 0, failed: 0, blocked: 0, untested: 0, claimed: 0, skipped: 0 };
 }
 function needsPlaces(item, limit = Number.POSITIVE_INFINITY) {
-  const names = (list2) => {
-    const shown = list2.length > limit + 1 ? list2.slice(0, limit) : list2;
-    const more = list2.length - shown.length;
+  const names = (list3) => {
+    const shown = list3.length > limit + 1 ? list3.slice(0, limit) : list3;
+    const more = list3.length - shown.length;
     const all = more > 0 ? [...shown, `${more} more`] : shown;
     return all.length <= 1 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}`;
   };
@@ -4522,9 +4532,9 @@ function details(...parts) {
   const kept = parts.filter((part) => typeof part === "string" && part.trim() !== "");
   return kept.length === 0 ? null : kept.join(" \xB7 ");
 }
-function whisperCpp(fields2, list2) {
+function whisperCpp(fields2, list3) {
   const words = [];
-  for (const entry of list2) {
+  for (const entry of list3) {
     const segment = objectFields(entry);
     if (segment === null) continue;
     const offsets = objectFields(segment.offsets);
@@ -4573,11 +4583,11 @@ function whisperCpp(fields2, list2) {
   const name2 = model === null ? "whisper.cpp" : `whisper.cpp ${model.replace(/^.*[\\/]/, "").replace(/^ggml-/, "").replace(/\.bin$/, "")}`;
   return { words, source: "whisper.cpp", detail: details(result === null ? null : str2(result.language)), name: name2, untimed: 0 };
 }
-function whisperSegments(fields2, list2, unit) {
+function whisperSegments(fields2, list3, unit) {
   const raws = [];
   const segmentOnly = [];
   let timedByWords = false;
-  for (const entry of list2) {
+  for (const entry of list3) {
     const segment = objectFields(entry);
     if (segment === null) continue;
     const speaker = speakerName(first(segment, SPEAKER_KEYS, str2));
@@ -4612,8 +4622,8 @@ function scaleWord(word, scale) {
     window: word.window === null ? null : { start: word.window.start * scale, end: word.window.end * scale }
   };
 }
-function wordList(list2, unit) {
-  const rows = list2.map((item) => objectFields(item));
+function wordList(list3, unit) {
+  const rows = list3.map((item) => objectFields(item));
   const multiWord = rows.some((row) => row !== null && typeof row.text === "string" && /\S\s+\S/.test(row.text.trim()) && row.word === void 0);
   if (multiWord) {
     const times = rows.flatMap((row) => row === null ? [] : [num(row.start), num(row.end)]).filter((time3) => time3 !== null);
@@ -4626,7 +4636,7 @@ function wordList(list2, unit) {
     });
     return { words: words2, source: "rows", detail: null, name: null, untimed: 0 };
   }
-  const raws = list2.map((item) => rawWord(item, null)).filter((raw) => raw !== null);
+  const raws = list3.map((item) => rawWord(item, null)).filter((raw) => raw !== null);
   const { words, untimed } = timedWords(raws, unit);
   return { words, source: "words", detail: null, name: null, untimed };
 }
@@ -4748,18 +4758,18 @@ function numberKind(word) {
 function pieces(text) {
   return text.normalize("NFKC").toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'").replace(/(\d),(?=\d{3}\b)/g, "$1").replace(/(\d):(?=\d{2}\b)/g, "$1").replace(/(\d)\s*%/g, "$1 percent").replace(/&/g, " and ").replace(/'/g, "").replace(/(\d)\.(?=\d)/g, "$1\0").replace(/[^\p{L}\p{N}\p{M}\u0000]+/gu, " ").replace(/\u0000/g, ".").split(" ").filter((piece) => piece !== "");
 }
-function spokenNumber(list2, at2) {
-  const group = numberGroup(list2, at2);
+function spokenNumber(list3, at2) {
+  const group = numberGroup(list3, at2);
   if (group === null) return null;
-  if (!group.ordinal && !group.scaled && group.value > 0 && group.value < 100 && group.next < list2.length) {
-    const word = list2[group.next].text;
-    if (word === "oh" && group.next + 1 < list2.length && Object.hasOwn(UNITS, list2[group.next + 1].text)) {
-      const unit = UNITS[list2[group.next + 1].text];
+  if (!group.ordinal && !group.scaled && group.value > 0 && group.value < 100 && group.next < list3.length) {
+    const word = list3[group.next].text;
+    if (word === "oh" && group.next + 1 < list3.length && Object.hasOwn(UNITS, list3[group.next + 1].text)) {
+      const unit = UNITS[list3[group.next + 1].text];
       return { key: `${group.value}0${unit}`, next: group.next + 2 };
     }
     const kind = numberKind(word) ?? numberKind(cardinalOf(word) ?? "");
     if (kind === "teen" || kind === "ten") {
-      const second = numberGroup(list2, group.next);
+      const second = numberGroup(list3, group.next);
       if (second !== null && !second.scaled && second.value >= 10 && second.value < 100) {
         return { key: `${group.value}${second.value}${second.ordinal ? "th" : ""}`, next: second.next };
       }
@@ -4767,7 +4777,7 @@ function spokenNumber(list2, at2) {
   }
   return { key: `${group.value}${group.ordinal ? "th" : ""}`, next: group.next };
 }
-function numberGroup(list2, at2) {
+function numberGroup(list3, at2) {
   let total2 = 0;
   let current = 0;
   let last = null;
@@ -4775,10 +4785,10 @@ function numberGroup(list2, at2) {
   let index = at2;
   let ordinal = false;
   let scaled = false;
-  while (index < list2.length) {
-    let word = list2[index].text;
-    if (word === "and" && (last === "hundred" || last === "scale") && index + 1 < list2.length) {
-      const after = numberKind(list2[index + 1].text) ?? numberKind(cardinalOf(list2[index + 1].text) ?? "");
+  while (index < list3.length) {
+    let word = list3[index].text;
+    if (word === "and" && (last === "hundred" || last === "scale") && index + 1 < list3.length) {
+      const after = numberKind(list3[index + 1].text) ?? numberKind(cardinalOf(list3[index + 1].text) ?? "");
       if (after === "unit" || after === "teen" || after === "ten") {
         index++;
         continue;
@@ -4840,17 +4850,17 @@ function digitKey(text) {
   return ordinal === null ? text : `${Number(ordinal[1])}th`;
 }
 function tokenize2(words) {
-  const list2 = [];
+  const list3 = [];
   words.forEach((word, index2) => {
-    for (const text of pieces(word.text)) list2.push({ text, word: index2 });
+    for (const text of pieces(word.text)) list3.push({ text, word: index2 });
   });
   const tokens = [];
   let index = 0;
-  while (index < list2.length) {
-    const piece = list2[index];
-    const spoken = spokenNumber(list2, index);
+  while (index < list3.length) {
+    const piece = list3[index];
+    const spoken = spokenNumber(list3, index);
     if (spoken !== null) {
-      tokens.push({ key: spoken.key, from: piece.word, to: list2[spoken.next - 1].word });
+      tokens.push({ key: spoken.key, from: piece.word, to: list3[spoken.next - 1].word });
       index = spoken.next;
       continue;
     }
@@ -5872,15 +5882,15 @@ function readTreemap(value, unit) {
     source = "esbuild";
     defaultUnit = "B";
   } else if (fields2 !== null && Array.isArray(fields2.children)) {
-    const list2 = readList([value]);
-    result = list2;
+    const list3 = readList([value]);
+    result = list3;
     source = "tree";
-    if (list2.bytes) defaultUnit = "B";
+    if (list3.bytes) defaultUnit = "B";
   } else if (Array.isArray(value)) {
-    const list2 = readList(value);
-    result = list2;
-    source = list2.nested ? "tree" : "list";
-    if (list2.bytes) defaultUnit = "B";
+    const list3 = readList(value);
+    result = list3;
+    source = list3.nested ? "tree" : "list";
+    if (list3.bytes) defaultUnit = "B";
   }
   if (result === null) return { ok: false, error: USAGE2 };
   const root = trimRoot(freeze(result.root, ""));
@@ -6162,9 +6172,9 @@ function readTrace(events) {
   const open3 = /* @__PURE__ */ new Map();
   let ignored = 0;
   const push = (key, item) => {
-    const list2 = tracks.get(key);
-    if (list2 === void 0) tracks.set(key, [item]);
-    else list2.push(item);
+    const list3 = tracks.get(key);
+    if (list3 === void 0) tracks.set(key, [item]);
+    else list3.push(item);
   };
   const detailOf = (fields2) => {
     const args = objectFields(fields2.args);
@@ -6217,20 +6227,20 @@ function readTrace(events) {
   const ordered = [...tracks.entries()].sort((a, b) => main(a[0]) - main(b[0]) || b[1].length - a[1].length);
   const drafts = [];
   const seen = /* @__PURE__ */ new Map();
-  for (const [key, list2] of ordered) {
-    list2.sort((a, b) => a.start - b.start || b.end - a.end);
+  for (const [key, list3] of ordered) {
+    list3.sort((a, b) => a.start - b.start || b.end - a.end);
     let trackIndex = null;
     if (ordered.length > 1) {
       trackIndex = drafts.length;
-      const start = Math.min(...list2.map((item) => item.start));
-      const end = Math.max(...list2.map((item) => item.end));
+      const start = Math.min(...list3.map((item) => item.start));
+      const end = Math.max(...list3.map((item) => item.end));
       const base = threadNames.get(key) || `Thread ${key}`;
       const nth = (seen.get(base) ?? 0) + 1;
       seen.set(base, nth);
-      drafts.push(draft2(nth === 1 ? base : `${base} #${nth}`, start, end, { track: true, detail: `${list2.length} ${list2.length === 1 ? "event" : "events"}` }));
+      drafts.push(draft2(nth === 1 ? base : `${base} #${nth}`, start, end, { track: true, detail: `${list3.length} ${list3.length === 1 ? "event" : "events"}` }));
     }
     const stack = [];
-    for (const item of list2) {
+    for (const item of list3) {
       while (stack.length > 0 && drafts[stack[stack.length - 1]].end <= item.start) stack.pop();
       while (stack.length > 0 && item.end > drafts[stack[stack.length - 1]].end + 1e-9) stack.pop();
       item.parent = stack.length > 0 ? stack[stack.length - 1] : trackIndex;
@@ -7634,8 +7644,8 @@ function fromList2(values) {
 }
 function readOutdated(part) {
   if (Array.isArray(part)) {
-    const list2 = fromList2(part);
-    return list2.outdated.length === 0 && part.length > 0 ? "Dependencies items need a name" : list2;
+    const list3 = fromList2(part);
+    return list3.outdated.length === 0 && part.length > 0 ? "Dependencies items need a name" : list3;
   }
   const object2 = fieldsOf2(part);
   return object2 === null ? SHAPE_HINT3 : fromOutdatedObject(object2);
@@ -7702,8 +7712,8 @@ function groupOutdated(packages) {
   const groups = new Map(GROUP_ORDER.map((key) => [key, []]));
   for (const item of packages) groups.get(item.current === null ? "missing" : item.bump ?? "other").push(item);
   return GROUP_ORDER.flatMap((key) => {
-    const list2 = groups.get(key);
-    return list2.length === 0 ? [] : [{ key, packages: [...list2].sort((a, b) => a.name.localeCompare(b.name)) }];
+    const list3 = groups.get(key);
+    return list3.length === 0 ? [] : [{ key, packages: [...list3].sort((a, b) => a.name.localeCompare(b.name)) }];
   });
 }
 
@@ -9532,9 +9542,9 @@ function parseJavaScript(text) {
       open3(cause[1], "cause", indent);
       continue;
     }
-    const list2 = lists[lists.length - 1];
-    if (list2 !== void 0 && (list2.members === null ? indent > list2.indent : indent === list2.members)) {
-      list2.members = indent;
+    const list3 = lists[lists.length - 1];
+    if (list3 !== void 0 && (list3.members === null ? indent > list3.indent : indent === list3.members)) {
+      list3.members = indent;
       open3(trimmed.replace(/,$/, ""), "member", indent);
       continue;
     }
@@ -11005,11 +11015,11 @@ function specToMarkdown(source, data) {
 function hasKind(value, kind) {
   return typeof value === "object" && value !== null && "kind" in value && value.kind === kind;
 }
-function list(value) {
+function list2(value) {
   return Array.isArray(value) ? value : [];
 }
 function children3(value) {
-  return list(value).filter((child2) => hasKind(child2, "node"));
+  return list2(value).filter((child2) => hasKind(child2, "node"));
 }
 function fields(item, key) {
   return isPlainObject(item) ? item : { [key]: item };
@@ -11102,7 +11112,7 @@ function location(path4, from, to) {
 }
 function pairs(value) {
   if (value !== void 0 && isPlainObject(value)) return Object.entries(value);
-  return list(value).flatMap((item) => {
+  return list2(value).flatMap((item) => {
     if (Array.isArray(item)) return item.length >= 2 ? [[item[0], item[1]]] : [];
     const pair = fields(item, "");
     if (isPlainObject(item) && Object.hasOwn(pair, "label")) return [[pair.label, pair.value ?? null]];
@@ -11136,7 +11146,7 @@ function treeEntries(items, into) {
       const note = inline(node2.note);
       if (note !== "") entry.note = note;
       if (raw !== label5 || Array.isArray(node2.children)) entry.folder = true;
-      treeEntries(list(node2.children), entry.children);
+      treeEntries(list2(node2.children), entry.children);
     }
   }
   return into;
@@ -11167,7 +11177,7 @@ function conversion(ratio) {
 }
 var MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function calendarMarkdown(label5, days) {
-  const entries = days !== void 0 && isPlainObject(days) ? Object.entries(days) : list(days).map((item) => {
+  const entries = days !== void 0 && isPlainObject(days) ? Object.entries(days) : list2(days).map((item) => {
     if (Array.isArray(item)) return [item[0], item[1] ?? 1];
     const day = fields(item, "date");
     return [day.date, day.value === void 0 ? 1 : day.value];
@@ -11259,7 +11269,7 @@ function block(node2) {
       return `\u{1F5BC} ${alt === "" ? src : `${alt} (${src})`}`;
     }
     case "Table":
-      return table3(list(props.columns), list(props.rows));
+      return table3(list2(props.columns), list2(props.rows));
     case "Chart": {
       const unit = inline(props.unit).trim();
       const withUnit = (name2) => unit === "" ? name2 : `${name2} (${unit})`;
@@ -11267,9 +11277,9 @@ function block(node2) {
       const named = Array.isArray(series) ? [["Value", series]] : isPlainObject(series) ? Object.entries(series).map(([name2, entry]) => [
         name2,
         // A named series is a list of numbers or {values, tone} (the Chart series check accepts both).
-        list(isPlainObject(entry) ? entry.values : entry)
+        list2(isPlainObject(entry) ? entry.values : entry)
       ]) : [];
-      const labels3 = list(props.labels);
+      const labels3 = list2(props.labels);
       if (props.type === "pie") {
         const [name2, values] = named[0] ?? ["Value", []];
         const slices = labels3.map((_, index) => {
@@ -11312,7 +11322,7 @@ function block(node2) {
       );
     }
     case "Sparkline": {
-      const values = list(props.values).filter(finite2);
+      const values = list2(props.values).filter(finite2);
       if (values.length < 2) return values.map(String).join("");
       return `${values[0]} \u2192 ${values[values.length - 1]} (min ${Math.min(...values)}, max ${Math.max(...values)})`;
     }
@@ -11323,14 +11333,14 @@ function block(node2) {
       return labelled(inline(props.label), amount);
     }
     case "Steps":
-      return list(props.items).map((item, index) => {
+      return list2(props.items).map((item, index) => {
         const step = fields(item, "title");
         const detail = inline(step.detail);
         const marker = lookup(STEP_MARKERS, inline(step.status));
         return `${index + 1}. ${marker}${inline(step.title)}${detail === "" ? "" : ` \u2014 ${detail}`}`;
       }).join("\n");
     case "Timeline":
-      return list(props.items).map((item) => {
+      return list2(props.items).map((item) => {
         const event = fields(item, "title");
         const dot = lookup(TONE_DOTS, inline(event.tone));
         const head = [inline(event.time), inline(event.title)].filter((part) => part !== "").join(" \xB7 ");
@@ -11338,9 +11348,9 @@ function block(node2) {
         return `- ${dot === "" ? "" : `${dot} `}${head}${detail === "" ? "" : ` \u2014 ${detail}`}`;
       }).join("\n");
     case "Tree":
-      return treeLines(treeEntries(list(props.items), []), 0).join("\n");
+      return treeLines(treeEntries(list2(props.items), []), 0).join("\n");
     case "Tabs": {
-      const labels3 = list(props.labels);
+      const labels3 = list2(props.labels);
       return paragraphs(
         children3(props.children).map((child2, index) => {
           const label5 = inline(labels3[index]);
@@ -11376,11 +11386,11 @@ ${fence(props.code, inline(props.language))}` : where;
     case "Choice":
     case "Select": {
       const { label: label5, value } = field2(node2);
-      return labelled(label5, `${inline(value) || "\u2014"} (${list(props.options).map(inline).join(", ")})`);
+      return labelled(label5, `${inline(value) || "\u2014"} (${list2(props.options).map(inline).join(", ")})`);
     }
     case "Radio": {
       const { label: label5, value } = field2(node2);
-      const options = list(props.options).map((item) => {
+      const options = list2(props.options).map((item) => {
         const option = fields(item, "value");
         const picked = value !== null && option.value === value;
         const detail = inline(option.detail);
@@ -11390,15 +11400,15 @@ ${fence(props.code, inline(props.language))}` : where;
     }
     case "Checklist": {
       const { label: label5, value } = field2(node2);
-      const picked = list(value);
-      const items = list(props.options).map((option) => `- [${picked.includes(option) ? "x" : " "}] ${inline(option)}`);
+      const picked = list2(value);
+      const items = list2(props.options).map((option) => `- [${picked.includes(option) ? "x" : " "}] ${inline(option)}`);
       return [label5 === "" ? "" : `${label5}:`, ...items].filter((line) => line !== "").join("\n");
     }
     case "ListEditor": {
       const { label: label5, value } = field2(node2);
       return labelledLines(
         label5,
-        list(value).map((item) => `- ${inline(item)}`)
+        list2(value).map((item) => `- ${inline(item)}`)
       );
     }
     case "Stepper":
@@ -11426,11 +11436,11 @@ ${fence(props.code, inline(props.language))}` : where;
     }
     case "Quiz":
       return paragraphs(
-        list(props.questions).map((item, index) => {
+        list2(props.questions).map((item, index) => {
           const question = fields(item, "q");
           const marker = `${index + 1}. `;
           const indent = " ".repeat(marker.length);
-          const options = list(question.options);
+          const options = list2(question.options);
           const answer = question.answer;
           const correct = typeof answer === "number" && Number.isInteger(answer) && answer >= 0 && answer < options.length ? `${String.fromCharCode(65 + answer)}. ${inline(options[answer])}` : "";
           const why = inline(question.why);
@@ -11444,7 +11454,7 @@ ${fence(props.code, inline(props.language))}` : where;
         })
       );
     case "Flashcards":
-      return list(props.cards).map((item) => {
+      return list2(props.cards).map((item) => {
         const card = fields(item, "front");
         const back = inline(card.back);
         return `- ${inline(card.front)}${back === "" ? "" : ` \u2192 ${back}`}`;
@@ -11454,11 +11464,11 @@ ${fence(props.code, inline(props.language))}` : where;
     case "OptionCards": {
       const { label: label5, value } = field2(node2);
       const multiple = Array.isArray(value);
-      const options = list(props.options).flatMap((item) => {
+      const options = list2(props.options).flatMap((item) => {
         const option = fields(item, "value");
         const chosen = option.value ?? option.title;
         if (chosen === void 0 || chosen === null) return [];
-        const picked = multiple ? list(value).includes(chosen) : chosen === value;
+        const picked = multiple ? list2(value).includes(chosen) : chosen === value;
         const marker = multiple ? `[${picked ? "x" : " "}]` : picked ? "\u25C9" : "\u25CB";
         const detail = inline(option.detail);
         return [`- ${marker} ${inline(option.title ?? chosen)}${detail === "" ? "" : ` \u2014 ${detail}`}`];
@@ -11468,7 +11478,7 @@ ${fence(props.code, inline(props.language))}` : where;
     case "Swatches": {
       const bound = hasKind(props.value, "binding");
       const { label: label5, value } = field2(node2);
-      const colors = list(props.colors).flatMap((item) => {
+      const colors = list2(props.colors).flatMap((item) => {
         const color = fields(item, "value");
         const css = inline(color.value).trim();
         if (css === "") return [];
@@ -11482,7 +11492,7 @@ ${fence(props.code, inline(props.language))}` : where;
     case "EditableTable": {
       const { label: label5, value } = field2(node2);
       const columns = editableColumns(props.columns);
-      const rows = list(value).map((item) => {
+      const rows = list2(value).map((item) => {
         const row = fields(item, "");
         return columns.map(({ key }) => {
           const cell3 = Object.hasOwn(row, key) ? row[key] : null;
@@ -11495,7 +11505,7 @@ ${fence(props.code, inline(props.language))}` : where;
       ]);
     }
     case "FollowUps": {
-      const prompts = list(props.prompts).map((prompt) => inline(prompt).trim()).filter((prompt) => prompt !== "");
+      const prompts = list2(props.prompts).map((prompt) => inline(prompt).trim()).filter((prompt) => prompt !== "");
       return prompts.length === 0 ? "" : ["Follow-ups:", ...prompts.map((prompt) => `- ${prompt}`)].join("\n");
     }
     case "Entity": {
@@ -11512,10 +11522,10 @@ ${fence(props.code, inline(props.language))}` : where;
       ]);
     }
     case "Sources": {
-      const lines = list(props.links).flatMap((item, index) => {
+      const lines = list2(props.links).flatMap((item, index) => {
         const source = fields(item, "url");
         const raw = inline(source.url).trim();
-        if (raw === "" && index === list(props.links).length - 1) return [];
+        if (raw === "" && index === list2(props.links).length - 1) return [];
         const marker = `${index + 1}. `;
         const url2 = webUrl3(raw, ["https:"]);
         if (url2 === null) return [`${marker}${raw || "\u2014"} _(not an https link)_`];
@@ -11529,7 +11539,7 @@ ${fence(props.code, inline(props.language))}` : where;
     }
     case "Hotspots": {
       const src = inline(props.image).trim();
-      const points = list(props.points).flatMap((item, index) => {
+      const points = list2(props.points).flatMap((item, index) => {
         const point = fields(item, "title");
         const title = inline(point.title).trim() || `Point ${index + 1}`;
         const body = inline(point.text).trim();
@@ -11545,9 +11555,9 @@ ${" ".repeat(marker.length)}`);
       return searchedImage(query, inline(props.alt).trim() || query);
     }
     case "Gallery":
-      return paragraphs(list(props.images).map(galleryImage));
+      return paragraphs(list2(props.images).map(galleryImage));
     case "Map":
-      return placeList(list(props.places), props.route === true);
+      return placeList(list2(props.places), props.route === true);
     case "Gauge": {
       const min = finite2(props.min) ? props.min : 0;
       const max = finite2(props.max) ? props.max : 100;
@@ -11557,7 +11567,7 @@ ${" ".repeat(marker.length)}`);
       return calendarMarkdown(inline(props.label), props.days);
     case "SegmentedBar": {
       const unit = inline(props.unit).trim();
-      const parts = list(props.parts).map((part) => fields(part, "label")).filter((part) => finite2(part.value) && part.value >= 0);
+      const parts = list2(props.parts).map((part) => fields(part, "label")).filter((part) => finite2(part.value) && part.value >= 0);
       const sum2 = parts.reduce((all, part) => all + part.value, 0);
       return table3(
         ["", unit === "" ? "Value" : `Value (${unit})`, "%"],
@@ -11569,7 +11579,7 @@ ${" ".repeat(marker.length)}`);
     }
     case "Walkthrough":
       return paragraphs(
-        list(props.steps).map((item, index) => {
+        list2(props.steps).map((item, index) => {
           const step = fields(item, "body");
           const title = inline(step.title).trim();
           const code = inline(step.code);
@@ -11581,7 +11591,7 @@ ${" ".repeat(marker.length)}`);
         })
       );
     case "List":
-      return list(props.items).flatMap((item) => {
+      return list2(props.items).flatMap((item) => {
         const row = fields(item, "title");
         const title = inline(row.title).trim();
         if (title === "") return [];
@@ -11594,7 +11604,7 @@ ${" ".repeat(marker.length)}`);
         return [`- ${dot === "" ? "" : `${dot} `}${url2 === null ? `**${title}**` : link(title, url2)}${tail === "" ? "" : ` \u2014 ${tail}`}`];
       }).join("\n");
     case "Calendar":
-      return eventCalendarMarkdown(list(props.events), inline(props.month));
+      return eventCalendarMarkdown(list2(props.events), inline(props.month));
     case "Changes":
     case "Commits":
     case "PullRequest":
@@ -11651,7 +11661,7 @@ ${" ".repeat(marker.length)}`);
   }
 }
 function editableColumns(value) {
-  return list(value).flatMap((item) => {
+  return list2(value).flatMap((item) => {
     const column = fields(item, "key");
     const key = inline(column.key).trim();
     if (key === "") return [];
@@ -11698,7 +11708,7 @@ function imageSearches(roots) {
     } else if (hasKind(value, "node")) {
       if (value.type === "ImageSearch") queries.add(inline(value.props.query).trim());
       if (value.type === "Gallery") {
-        for (const item of list(value.props.images)) {
+        for (const item of list2(value.props.images)) {
           const image = fields(item, "src");
           if (inline(image.src).trim() === "") queries.add(inline(image.query).trim());
         }
@@ -13984,7 +13994,7 @@ async function discoverGitWorktrees(cwd) {
   const res = await runGit(cwd, ["worktree", "list", "--porcelain"]);
   if (!res.ok || !res.stdout.trim()) return [];
   const blocks2 = res.stdout.trim().split(/\n\s*\n/);
-  const list2 = [];
+  const list3 = [];
   let mainId = cwd;
   for (let i = 0; i < blocks2.length; i++) {
     const lines = blocks2[i].split("\n");
@@ -13993,7 +14003,7 @@ async function discoverGitWorktrees(cwd) {
     const dir = wtLine.slice("worktree ".length).trim();
     if (!dir) continue;
     if (i === 0) mainId = dir;
-    list2.push({
+    list3.push({
       id: dir,
       title: path2.basename(dir) || dir,
       workspaceDirectory: dir,
@@ -14003,7 +14013,7 @@ async function discoverGitWorktrees(cwd) {
       archivingAt: null
     });
   }
-  return list2;
+  return list3;
 }
 async function resolveWorkspacesForAgent(bridge, agentId) {
   const [hostWorkspaces, cwd] = await Promise.all([
@@ -15068,7 +15078,7 @@ __export(util_exports, {
   hexToUint8Array: () => hexToUint8Array,
   hide: () => hide,
   installLazyProp: () => installLazyProp,
-  isObject: () => isObject,
+  isObject: () => isObject2,
   isPlainObject: () => isPlainObject2,
   issue: () => issue,
   joinValues: () => joinValues,
@@ -15293,7 +15303,7 @@ function slugify(input2) {
 }
 var captureStackTrace = "captureStackTrace" in Error ? Error.captureStackTrace : (..._args) => {
 };
-function isObject(data) {
+function isObject2(data) {
   return typeof data === "object" && data !== null && !Array.isArray(data);
 }
 var allowsEval = /* @__PURE__ */ cached(() => {
@@ -15312,7 +15322,7 @@ var allowsEval = /* @__PURE__ */ cached(() => {
   }
 });
 function isPlainObject2(o) {
-  if (isObject(o) === false)
+  if (isObject2(o) === false)
     return false;
   const ctor = o.constructor;
   if (ctor === void 0)
@@ -15320,7 +15330,7 @@ function isPlainObject2(o) {
   if (typeof ctor !== "function")
     return true;
   const prot = ctor.prototype;
-  if (isObject(prot) === false)
+  if (isObject2(prot) === false)
     return false;
   if (Object.prototype.hasOwnProperty.call(prot, "isPrototypeOf") === false) {
     return false;
@@ -18006,7 +18016,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
     }
     return propValues;
   });
-  const isObject2 = isObject;
+  const isObject3 = isObject2;
   const catchall = def.catchall;
   let value;
   const memo2 = globalConfig.memoizer;
@@ -18014,7 +18024,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input2 = payload.value;
-    if (!isObject2(input2)) {
+    if (!isObject3(input2)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -18150,7 +18160,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
     return doc.compile();
   };
   let fastpass;
-  const isObject2 = isObject;
+  const isObject3 = isObject2;
   const jit = !globalConfig.jitless;
   const allowsEval2 = allowsEval;
   const fastEnabled = jit && allowsEval2.value;
@@ -18159,7 +18169,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input2 = payload.value;
-    if (!isObject2(input2)) {
+    if (!isObject3(input2)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -18367,7 +18377,7 @@ var $ZodDiscriminatedUnion = /* @__PURE__ */ $constructor("$ZodDiscriminatedUnio
   const disc = cached(() => discriminatorMap(def));
   inst._zod.parse = (payload, ctx) => {
     const input2 = payload.value;
-    if (!isObject(input2)) {
+    if (!isObject2(input2)) {
       payload.issues.push({
         code: "invalid_type",
         expected: "object",
@@ -30649,8 +30659,8 @@ var contributors = {
 function aggregateChecks(schema) {
   const agg = {};
   const def = schema._zod.def;
-  const list2 = schema._zod.traits.has("$ZodCheck") ? [schema, ...def.checks ?? []] : def.checks ?? [];
-  for (const ch of list2)
+  const list3 = schema._zod.traits.has("$ZodCheck") ? [schema, ...def.checks ?? []] : def.checks ?? [];
+  for (const ch of list3)
     contributors[ch._zod.def.check]?.(agg, ch._zod.def);
   const bag = schema._zod.bag;
   if (bag.minimum !== void 0)
@@ -35012,7 +35022,8 @@ var AGENT_INSTRUCTIONS = `# Inline UI
 This chat renders \`\`\`ui and \`\`\`app code blocks as live UI, and the user prefers them to markdown. Use them only in replies to the user, including after a task; never in progress notes, files, commits, PR text or tool input.
 Write each ui spec as a \`\`\`ui block in your reply, after the answer sentence. If a block has errors, you get one request to fix it after the turn. The render_ui tool is optional: it checks a spec before showing it, so use it when a spec loads files you have not checked; put the answer sentence in its answer field. \`\`\`app blocks stay in the reply.
 Write \`\`\`ui instead of a markdown table, a comparison of options, a plan (dated items on a Calendar, status or effort as Steps), a series of numbers (chart it), a list of changed files or commits (Changes(), Changes(sha), Commits(), PullRequest() read them from DSH), or pasted output: save it to $DSH_THREAD_STORAGE and Load it into its component (Inline UI for code work, above). For a calculation (how much, what if), make the user's numbers sliders and a list of items with amounts an EditableTable, and compute the result live. To let the user pick, give buttons; to ask more than one question, one Form; never a question tool or a numbered list. When you explain how something works (a flow, a request path, a lifecycle), put it in a \`\`\`ui block, even when asked to be brief: a Diagram of the flow, the steps as Steps({title, detail}) instead of a numbered list in prose, and Snippets of the key lines; file:line references go in the step details. When the user asks to see code or where something is, answer with a Snippet of those lines; to see an image file, an Image. The user never sees what your tools read: a file or image you opened is not on their screen, and pasted code drifts. Open the reply with one plain sentence that gives the answer (previews show only text); the UI carries the rest, so never restate it.
-Match the content: a trip, places or a route \u2192 a Map of the stops, beside any day-by-day plan; a physical thing with parts \u2192 Hotspots on its image; a worked solution \u2192 Walkthrough; products or places \u2192 Entity cards in a Grid, the pages you read \u2192 Sources; activity per day \u2192 CalendarHeatmap; shares of a whole \u2192 SegmentedBar; a funnel \u2192 Chart("funnel"); colours \u2192 Swatches; picture options \u2192 OptionCards. Give a Diagram's key nodes details (text or a Snippet) so a click explains them. When the next steps are questions, end with FollowUps.
+Match the content: a trip, places or a route \u2192 a Map of the stops, beside any day-by-day plan; a physical thing with parts \u2192 Hotspots on its image; a worked solution \u2192 Walkthrough; products or places \u2192 Entity cards in a Grid, the pages you read \u2192 Sources; activity per day \u2192 CalendarHeatmap; shares of a whole \u2192 SegmentedBar; a funnel \u2192 Chart("funnel"); colours \u2192 Swatches; picture options \u2192 OptionCards. Give a Diagram's key nodes details (text or a Snippet) so a click explains them. When the next step is one tap among alternatives, end with FollowUps; when the reader should choose several items (a summary \u2192 next actions), use a Checklist + Form/Button picker instead.
+To let the user choose, make the option row itself the control: Choice for a few short single-select options, Radio for described single-select, Checklist for multi-select (its state starts as []), OptionCards for picture cards. Never write an option-description table or a paragraph and then a separate list of option names to tick \u2014 put each description in the same option object: Checklist($picked, [{value, label, detail, meta?, recommended?, disabled?, reason?}], max: 3). The whole checklist row toggles the option, so no cross-referencing columns. Use a single Form([...], submit: "\u2026") around Checklist fields to send all picks in one message. Do not leave a step-by-step process as bare text: put the stages in Steps, the plan in Plan, the state in Status/Progress, the checklist in Checklist.
 Wrap each UI in one Card. Examples:
 \`\`\`ui
 $seats = 10
@@ -35059,6 +35070,16 @@ Card("A few questions first", [Form([
   Checklist($channels, ["Email", "Push"], label: "Which channels?"),
   TextArea($notes, label: "Anything else?")
 ], submit: "Send answers")])
+\`\`\`
+\`\`\`ui
+$picked = ["tests"]
+Card("\u603B\u7ED3\uFF1A\u63A5\u4E0B\u6765\u5148\u505A\u54EA\u4E9B\uFF1F", [Form([
+  Checklist($picked, [
+    {value: "tests", label: "\u8865\u56DE\u5F52\u6D4B\u8BD5", detail: "\u8986\u76D6\u591A\u9009\u3001\u4E0A\u9650\u4E0E\u7981\u7528\u72B6\u6001", meta: "P0", recommended: true},
+    {value: "docs", label: "\u66F4\u65B0\u6307\u4EE4\u6587\u6863", detail: "\u5199\u5165\u603B\u7ED3\u591A\u9009\u7684\u63A8\u8350\u5199\u6CD5", meta: "P1"},
+    {value: "legacy", label: "\u91CD\u6784\u65E7\u793A\u4F8B", detail: "\u4FDD\u7559\u5B57\u7B26\u4E32\u9009\u9879\u7684\u5411\u540E\u517C\u5BB9", disabled: true, reason: "\u672C\u8F6E\u4E0D\u505A"}
+  ], label: "\u53EF\u591A\u9009\uFF0C\u6574\u884C\u90FD\u80FD\u70B9", max: 3)
+], submit: "\u6309\u6240\u9009\u5F00\u59CB")])
 \`\`\`
 Before you send a reply: any markdown table, pasted output or list of findings in it becomes \`\`\`ui.`;
 var WEB_LOOKUPS_OFF = "Web lookups are off in this plugin's settings: ImageSearch, Map, Gallery {query} and https images won't load; use workspace files.";

@@ -64,6 +64,21 @@ Card("Estimate", [
 ```
 ~~~
 
+### 带说明的多选（Checklist）
+
+`Checklist` 的 `options` 既可以是字符串，也可以是带说明的选项对象。说明、`meta`、`Recommended` 和勾选框在**同一行**，整行可点；还支持 `max` 上限、`disabled` + `reason`、已选计数和 Clear。
+
+```ui
+$picked = []
+Card("总结：接下来先做哪些？", [Form([
+  Checklist($picked, [
+    {value: "tests", label: "补回归测试", detail: "覆盖多选、上限与禁用状态", meta: "P0", recommended: true},
+    {value: "docs", label: "更新指令文档", detail: "写入总结多选的推荐写法", meta: "P1"},
+    {value: "legacy", label: "重构旧示例", detail: "保留字符串选项的向后兼容", disabled: true, reason: "本轮不做"}
+  ], label: "可多选，整行都能点", max: 3)
+], submit: "按所选开始")])
+```
+
 智能体也可以调用可选的 `render_ui` 工具，传入 spec 和一句结论。工具会先校验 spec，再把卡片显示在工具视图里；日常回复仍以 ```ui 代码块为主。
 
 ## 组装回复与待发送队列

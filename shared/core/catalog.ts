@@ -256,12 +256,12 @@ export const COMPONENTS = {
   Choice: {
     group: "Inputs",
     params: [{ name: "value", kind: "binding", holds: "scalar" }, { name: "options", kind: "list" }, label],
-    summary: "short options",
+    summary: "single-select short options",
   },
   Radio: {
     group: "Inputs",
     params: [{ name: "value", kind: "binding", holds: "scalar" }, { name: "options", kind: "list" }, label],
-    summary: "{value,detail} options",
+    summary: "single-select; one clickable row per option: {value, detail?}",
   },
   Select: {
     group: "Inputs",
@@ -270,8 +270,14 @@ export const COMPONENTS = {
   },
   Checklist: {
     group: "Inputs",
-    params: [{ name: "value", kind: "binding", holds: "list" }, { name: "options", kind: "list" }, label],
-    summary: "multi-select, state []",
+    params: [
+      { name: "value", kind: "binding", holds: "list" },
+      { name: "options", kind: "list" },
+      label,
+      { name: "max", kind: "number", optional: true },
+    ],
+    summary:
+      "multi-select: state must start []; options are strings or {value,label?,detail?,meta?,icon?,recommended?,disabled?,reason?}; the whole row is clickable and carries its own description; max: N caps picks",
   },
   ListEditor: {
     group: "Inputs",
@@ -451,7 +457,7 @@ export const COMPONENTS = {
   OptionCards: {
     group: "Inputs",
     params: [{ name: "value", kind: "binding" }, { name: "options", kind: "list" }, label, comments],
-    summary: "picture or detail options {value, title?, detail?, image?, icon?}; a list state picks several",
+    summary: "picture or detail cards {value, title?, detail?, image?, icon?}; a list state picks several; use Choice/Checklist for dense lists",
   },
   Swatches: {
     group: "Inputs",
@@ -470,7 +476,7 @@ export const COMPONENTS = {
   FollowUps: {
     group: "Inputs",
     params: [{ name: "prompts", kind: "list" }],
-    summary: "suggested next questions; a tap sends one",
+    summary: "single-click suggested next questions; a tap sends one — for choosing several items after a summary use Checklist + Form/Button instead",
   },
   Walkthrough: {
     group: "Widgets",

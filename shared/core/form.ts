@@ -1,6 +1,7 @@
 // What a Form sends: one user message with a `label: value` line per field.
 import type { ComponentName } from "./catalog";
 import type { Binding, UiNode, Value } from "./types";
+import { checklistOptions } from "../logic/fieldLogic";
 
 /** The inputs a Form collects, in any layout inside it. */
 const FIELDS: Partial<Record<ComponentName, true>> = {
@@ -41,6 +42,14 @@ function answer(value: Value): string {
   return JSON.stringify(value);
 }
 
+/** A Checklist pick reads as its option label when it has one; scalar options are their own label. */
+function checklistAnswer(node: UiNode, value: Value): Value {
+  if (node.type !== "Checklist" || !Array.isArray(value)) return value;
+  const labels = new Map<Value, string>();
+  for (const option of checklistOptions(node.props.options) ?? []) labels.set(option.value, option.label);
+  return value.map((picked) => labels.get(picked) ?? picked);
+}
+
 /** One `label: value` line per field, in document order, at any depth. */
 function collect(value: Value, lines: string[]): void {
   if (Array.isArray(value)) {
@@ -53,9 +62,10 @@ function collect(value: Value, lines: string[]): void {
     const label = typeof value.props.label === "string" ? value.props.label.trim() : "";
     // An unrated Rating holds 0: no answer, not a zero.
     const given = value.type === "Rating" && binding.value === 0 ? null : binding.value;
+    const readable = checklistAnswer(value, given);
     const name = label || binding.name;
     // A label that is a question or ends in a colon already reads as a prompt.
-    lines.push(`${name}${/[?:]$/.test(name) ? "" : ":"} ${answer(given) || "—"}`);
+    lines.push(`${name}${/[?:]$/.test(name) ? "" : ":"} ${answer(readable) || "—"}`);
     return;
   }
   for (const prop of Object.values(value.props)) collect(prop, lines);
