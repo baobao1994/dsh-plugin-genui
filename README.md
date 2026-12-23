@@ -87,14 +87,14 @@ Card("总结：接下来先做哪些？", [Form([
 
 所有排队片段都显示在输入框上方的待发送回复面板里，可以逐条移除、合并发送或一键清空。
 
-## 组件总览（88 个组件，10 个分组）
+## 组件总览（90 个组件，10 个分组）
 
 | 分组 | 组件 |
 | --- | --- |
-| **布局** | `Card` · `Row` · `Stack` · `Grid` · `Tabs` · `Details` · `Divider` · `Carousel` |
+| **布局** | `Card` · `Row` · `Stack` · `Grid` · `Tabs` · `Details` · `Divider` · `When` · `Carousel` |
 | **内容** | `Text` · `Callout` · `Draft` · `Metric` · `Badge` · `Icon` · `KeyValue` · `Image` · `File` · `Entity` · `Sources` · `List` |
 | **数据** | `Table` · `Chart`（bar、line、area、pie、scatter、radar、funnel、heatmap） · `Sparkline` · `Progress` · `Gauge` · `SegmentedBar` · `Steps` · `Timeline` · `Calendar` · `CalendarHeatmap` · `Tree` · `Code` · `Snippet` · `Diff` · `Diagram` |
-| **媒体** | `ImageSearch` · `Gallery` · `Map` · `Hotspots` |
+| **媒体** | `ImageSearch` · `Gallery` · `Map` · `Hotspots` · `Visual` |
 | **输入** | `Slider` · `Stepper` · `Toggle` · `Choice` · `Radio` · `Select` · `Checklist` · `ListEditor` · `Input` · `TextArea` · `DateInput` · `Rating` · `OptionCards` · `Swatches` · `EditableTable` · `Button` · `Form` · `FollowUps` · `Other` |
 | **小工具** | `Timer` · `Quiz` · `Flashcards` · `Walkthrough` |
 | **项目** | `Changes` · `Commits` · `PullRequest` · `Threads` · `Tests` · `Json` |

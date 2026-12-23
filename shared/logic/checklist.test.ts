@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { compile, evaluate, initialState } from "../core";
-import { formMessage } from "../core/form";
+import { formMessage, formProgress } from "../core/form";
 import { boundedTogglePick } from "./choose-logic";
-import { checklistOptions } from "./fieldLogic";
+import { checklistNeed, checklistOptions } from "./fieldLogic";
 
 describe("checklistOptions", () => {
   it("keeps plain string options working", () => {
@@ -126,5 +126,47 @@ Form([
   it("warns (but coerces) when a Checklist binds a scalar state", () => {
     const compiled = compile('$picked = "a"\nChecklist($picked, ["a", "b"])');
     expect(compiled.diagnostics.some((d) => d.message.includes("needs a list state"))).toBe(true);
+  });
+});
+
+describe("Checklist requirements and Form progress", () => {
+  it("turns required / min into a bounded number of needed picks", () => {
+    expect(checklistNeed({}, 4)).toBe(0);
+    expect(checklistNeed({ required: true }, 4)).toBe(1);
+    expect(checklistNeed({ min: 2 }, 4)).toBe(2);
+    expect(checklistNeed({ min: 1.2 }, 4)).toBe(2);
+    expect(checklistNeed({ required: true, min: 3 }, 4)).toBe(3);
+    expect(checklistNeed({ min: 9 }, 3)).toBe(3);
+    expect(checklistNeed({ min: -2 }, 3)).toBe(0);
+  });
+
+  it("compiles min / required and reports blockers until enough picks are made", () => {
+    const compiled = compile(`$chosen = []
+$extra = []
+$note = ""
+Form([
+  Checklist($chosen, ["a", "b", "c"], label: "Pick at least 2", min: 2),
+  Checklist($extra, ["x", "y"], label: "Required one", required: true),
+  Input($note, label: "Note")
+], submit: "Send")`);
+    expect(compiled.diagnostics).toEqual([]);
+    const program = compiled.program!;
+    const empty = formProgress(evaluate(program, initialState(program)).roots[0]!);
+    expect(empty).toMatchObject({ total: 3, answered: 0 });
+    expect(empty.blockers).toEqual([
+      { label: "Pick at least 2", need: 2, selected: 0 },
+      { label: "Required one", need: 1, selected: 0 },
+    ]);
+
+    const partial = formProgress(
+      evaluate(program, { ...initialState(program), chosen: ["a"], extra: ["x"], note: "hi" }).roots[0]!,
+    );
+    expect(partial.answered).toBe(2);
+    expect(partial.blockers).toEqual([{ label: "Pick at least 2", need: 2, selected: 1 }]);
+
+    const done = formProgress(
+      evaluate(program, { ...initialState(program), chosen: ["a", "b"], extra: ["x"], note: "hi" }).roots[0]!,
+    );
+    expect(done).toEqual({ answered: 3, total: 3, blockers: [] });
   });
 });

@@ -1,0 +1,4 @@
+Card("Visual：卡内自包含 HTML", [
+  Text("和 ```app 一样跑在 allow-scripts 沙箱里（无网络），但可以跟其他组件放在同一张 Card。"),
+  Visual("<!doctype html><style>body{font-family:system-ui;padding:16px;margin:0;color:var(--foreground);background:transparent}h3{margin:0 0 6px;font-size:15px}p{color:var(--muted-foreground);font-size:12px;margin:0 0 10px}button{border:1px solid var(--border);background:var(--card);color:var(--foreground);padding:6px 12px;border-radius:8px;cursor:pointer}</style><h3>点击计数小工具</h3><p>HTML、CSS、JS 都在沙箱 iframe 中。</p><button id=b>点我</button><script>let n=0;b.onclick=()=>b.textContent='已点击 '+(++n)+' 次'</script>", title: "自包含 HTML", height: 180)
+])

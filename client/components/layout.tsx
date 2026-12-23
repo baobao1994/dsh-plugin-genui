@@ -239,3 +239,11 @@ export function Carousel({ props }: { props: Props }) {
     </ScrollView>
   );
 }
+
+/** `When(condition, children)`: the readable alternative to a ternary in a children list. */
+export function When({ props }: { props: Props }) {
+  const condition = props.condition;
+  const shown = condition !== null && condition !== undefined && condition !== false && condition !== 0 && condition !== "";
+  if (!shown) return null;
+  return <RenderNodes nodes={nodes(props.children)} />;
+}

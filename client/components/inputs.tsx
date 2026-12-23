@@ -2,7 +2,7 @@ import { Icon, TextInput } from "@getpaseo/plugin/client/react-native";
 import { InlineMarkdown } from "../markdown";
 import React, { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { formMessage } from "../../shared/core/form";
+import { formMessage, formProgress } from "../../shared/core/form";
 import type { Action, Scalar, UiNode, Value } from "../../shared/core/types";
 import {
   blankRow,
@@ -19,6 +19,7 @@ import {
 } from "../../shared/logic/choose-logic";
 import {
   addItem,
+  checklistNeed,
   checklistOptions,
   itemText,
   radioOptions,
@@ -410,6 +411,7 @@ export function Checklist({ props }: { props: Props }) {
   const label = optionalText(props.label);
   const maxNumber = finiteNumber(props.max);
   const max = maxNumber === null ? null : Math.max(1, Math.round(maxNumber));
+  const need = checklistNeed(props, options.length);
   const atLimit = max !== null && picked.length >= max;
   const optionValues = options.map((option) => option.value);
 
@@ -510,6 +512,7 @@ export function Checklist({ props }: { props: Props }) {
       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
         <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11.5 }}>
           {picked.length} selected{max !== null ? ` / ${max}` : ""}
+          {need > picked.length ? ` · need ${need - picked.length} more` : ""}
           {atLimit ? " · limit reached" : ""}
         </Text>
         {picked.length > 0 ? (
@@ -1031,10 +1034,46 @@ export function Form({ props }: { props: Props }) {
   const children = nodes(props.children);
   const submitLabel = optionalText(props.submit) ?? "Submit";
   const formNode: UiNode = { kind: "node", type: "Form", key: "form", props };
+  const progress = formProgress(formNode);
+  const blocked = progress.blockers.length > 0;
 
   return (
     <View style={{ gap: 10 }}>
       <RenderNodes nodes={children} />
+      {!answer && (progress.total > 1 || blocked) ? (
+        <View style={{ gap: 4 }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+            <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11.5 }}>
+              Answered {progress.answered} / {progress.total}
+            </Text>
+            {progress.answered === progress.total && !blocked ? (
+              <Text style={{ color: theme.colors.statusSuccess, fontSize: 11.5 }}>All set</Text>
+            ) : null}
+          </View>
+          <View
+            style={{
+              height: 3,
+              borderRadius: 2,
+              backgroundColor: theme.colors.border,
+              overflow: "hidden",
+            }}
+          >
+            <View
+              style={{
+                width: `${progress.total === 0 ? 0 : Math.round((progress.answered / progress.total) * 100)}%`,
+                height: 3,
+                borderRadius: 2,
+                backgroundColor: theme.colors.accent,
+              }}
+            />
+          </View>
+          {progress.blockers.map((blocker, index) => (
+            <Text key={index} style={{ color: theme.colors.statusWarning, fontSize: 11.5 }}>
+              {blocker.label || "Checklist"}: select at least {blocker.need} ({blocker.selected} selected)
+            </Text>
+          ))}
+        </View>
+      ) : null}
       {answer ? (
         <View
           style={{
@@ -1054,7 +1093,10 @@ export function Form({ props }: { props: Props }) {
         <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
           <Pressable
             accessibilityRole="button"
+            accessibilityState={{ disabled: blocked }}
+            disabled={blocked}
             onPress={() => {
+              if (blocked) return;
               const msg = formMessage(formNode);
               if (msg.trim() !== "") {
                 void run([{ kind: "action", type: "send", text: msg }]);
@@ -1066,6 +1108,7 @@ export function Form({ props }: { props: Props }) {
               paddingVertical: 8,
               borderRadius: 8,
               backgroundColor: theme.colors.accent,
+              opacity: blocked ? 0.45 : 1,
             }}
           >
             <Text style={{ color: theme.colors.accentForeground, fontSize: 13, fontWeight: "600" }}>

@@ -44,7 +44,7 @@ __export(client_exports, {
   name: () => name
 });
 module.exports = __toCommonJS(client_exports);
-var import_react26 = require("react");
+var import_react27 = require("react");
 
 // shared/logic/reply.ts
 function composeReply(queued, last) {
@@ -1810,7 +1810,36 @@ function resolveDshTheme() {
     return { mode: "light", colors: LIGHT_PALETTE };
   }
   const mode = detectDarkMode() ? "dark" : "light";
-  return { mode, colors: mode === "dark" ? DARK_PALETTE : LIGHT_PALETTE };
+  const fallback = mode === "dark" ? DARK_PALETTE : LIGHT_PALETTE;
+  if (typeof getComputedStyle !== "function" || !document.body) {
+    return { mode, colors: fallback };
+  }
+  try {
+    const styles2 = getComputedStyle(document.body);
+    return { mode, colors: withDshTokens(mode, (name2) => styles2.getPropertyValue(name2)) };
+  } catch {
+    return { mode, colors: fallback };
+  }
+}
+function withDshTokens(mode, read) {
+  const base = mode === "dark" ? DARK_PALETTE : LIGHT_PALETTE;
+  const pick2 = (name2, fallback) => {
+    const value = read(name2).trim();
+    return value === "" ? fallback : value;
+  };
+  return {
+    surface0: pick2("--dsw-alias-bg-base", base.surface0),
+    surface1: pick2("--dsw-alias-bg-layer-1", base.surface1),
+    surface2: mode === "dark" ? pick2("--dsw-alias-bg-layer-2", base.surface2) : pick2("--dsw-alias-card-fill", base.surface2),
+    border: pick2("--dsw-alias-border-l2", base.border),
+    foreground: pick2("--dsw-alias-label-primary", base.foreground),
+    foregroundMuted: pick2("--dsw-alias-label-secondary", base.foregroundMuted),
+    accent: pick2("--dsw-alias-button-primary-fill", base.accent),
+    accentForeground: pick2("--dsw-alias-label-primary-foreground", base.accentForeground),
+    statusSuccess: base.statusSuccess,
+    statusWarning: base.statusWarning,
+    statusDanger: base.statusDanger
+  };
 }
 function useDshTheme() {
   const [theme, setTheme] = (0, import_react4.useState)(() => resolveDshTheme());
@@ -3030,7 +3059,7 @@ function SettingsAction({
 }
 
 // client/live-ui.tsx
-var import_react23 = require("react");
+var import_react24 = require("react");
 
 // shared/core/catalog.ts
 var TONES = ["neutral", "good", "warn", "bad", "info"];
@@ -3070,6 +3099,11 @@ var COMPONENTS = {
   Divider: {
     group: "Layout",
     params: []
+  },
+  When: {
+    group: "Layout",
+    params: [{ name: "condition", kind: "any" }, children],
+    summary: 'conditional sugar: render children only when condition is truthy, e.g. When($plan == "Pro", [Slider($n, 1, 50)])'
   },
   Text: {
     group: "Content",
@@ -3249,9 +3283,11 @@ var COMPONENTS = {
       { name: "value", kind: "binding", holds: "list" },
       { name: "options", kind: "list" },
       label,
-      { name: "max", kind: "number", optional: true }
+      { name: "max", kind: "number", optional: true },
+      { name: "min", kind: "number", optional: true },
+      { name: "required", kind: "boolean", optional: true }
     ],
-    summary: "multi-select: state must start []; options are strings or {value,label?,detail?,meta?,icon?,recommended?,disabled?,reason?}; the whole row is clickable and carries its own description; max: N caps picks"
+    summary: "multi-select: state must start []; options are strings or {value,label?,detail?,meta?,icon?,recommended?,disabled?,reason?}; the whole row is clickable and carries its own description; max: N caps picks; min: N / required: true block the sibling Form submit until enough are picked"
   },
   ListEditor: {
     group: "Inputs",
@@ -3359,6 +3395,15 @@ var COMPONENTS = {
       { name: "points", kind: "list" }
     ],
     summary: "numbered pins on an image: {x, y (% across, down), title, text?}"
+  },
+  Visual: {
+    group: "Media",
+    params: [
+      { name: "html", kind: "text" },
+      { name: "title", kind: "string", optional: true },
+      { name: "height", kind: "number", optional: true }
+    ],
+    summary: "self-contained HTML in a sandboxed iframe inside the card (same no-network sandbox as ```app); for an inline mini tool or preview"
   },
   Entity: {
     group: "Content",
@@ -6457,6 +6502,12 @@ function checklistOptions(options) {
     }];
   });
 }
+function checklistNeed(props, optionCount) {
+  const explicit = finiteNumber(props.min);
+  const fromMin = explicit === null ? 0 : Math.max(0, Math.ceil(explicit));
+  const fromRequired = props.required === true ? 1 : 0;
+  return Math.min(Math.max(fromMin, fromRequired), Math.max(0, optionCount));
+}
 function itemText(value) {
   if (value === null) return "None";
   return isScalar(value) ? String(value) : JSON.stringify(value);
@@ -6509,14 +6560,35 @@ function checklistAnswer(node, value) {
   for (const option of checklistOptions(node.props.options) ?? []) labels3.set(option.value, option.label);
   return value.map((picked) => labels3.get(picked) ?? picked);
 }
+function isFieldNode(value) {
+  return isNode3(value) && value.type !== "Error" && value.type !== "Loading" && Boolean(FIELDS[value.type]) && isBinding2(value.props.value);
+}
+function fieldLabel(node) {
+  const label5 = typeof node.props.label === "string" ? node.props.label.trim() : "";
+  if (label5 !== "") return label5;
+  const binding = node.props.value;
+  return isBinding2(binding) ? binding.name : "";
+}
+function collectFieldNodes(value, out) {
+  if (Array.isArray(value)) {
+    for (const item of value) collectFieldNodes(item, out);
+    return;
+  }
+  if (!isNode3(value)) return;
+  if (isFieldNode(value)) {
+    out.push(value);
+    return;
+  }
+  for (const prop of Object.values(value.props)) collectFieldNodes(prop, out);
+}
 function collect(value, lines) {
   if (Array.isArray(value)) {
     for (const item of value) collect(item, lines);
     return;
   }
   if (!isNode3(value)) return;
-  const binding = value.props.value;
-  if (value.type !== "Error" && value.type !== "Loading" && FIELDS[value.type] && isBinding2(binding)) {
+  if (isFieldNode(value)) {
+    const binding = value.props.value;
     const label5 = typeof value.props.label === "string" ? value.props.label.trim() : "";
     const given = value.type === "Rating" && binding.value === 0 ? null : binding.value;
     const readable = checklistAnswer(value, given);
@@ -6530,6 +6602,36 @@ function formMessage(form) {
   const lines = [];
   collect(form.props.children ?? null, lines);
   return lines.join("\n");
+}
+function fieldAnswered(node) {
+  const binding = node.props.value;
+  const value = binding.value;
+  if (node.type === "Rating") return typeof value === "number" && value > 0;
+  if (node.type === "Checklist") return Array.isArray(value) && value.length > 0;
+  if (typeof value === "string") return value.trim() !== "";
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value === "boolean") return true;
+  return answer(value) !== "";
+}
+function formProgress(form) {
+  const fields = [];
+  collectFieldNodes(form.props.children ?? null, fields);
+  let answered = 0;
+  const blockers = [];
+  for (const field3 of fields) {
+    const binding = field3.props.value;
+    if (field3.type === "Checklist") {
+      const selected = Array.isArray(binding.value) ? binding.value.length : 0;
+      const need = checklistNeed(field3.props, checklistOptions(field3.props.options)?.length ?? 0);
+      if (need > 0 && selected < need) {
+        blockers.push({ label: fieldLabel(field3), need, selected });
+      }
+      if (need > 0 ? selected >= need : selected > 0) answered += 1;
+    } else if (fieldAnswered(field3)) {
+      answered += 1;
+    }
+  }
+  return { answered, total: fields.length, blockers };
 }
 
 // shared/core/acceptance.ts
@@ -19459,6 +19561,7 @@ function Checklist({ props }) {
   const label5 = optionalText(props.label);
   const maxNumber = finiteNumber(props.max);
   const max = maxNumber === null ? null : Math.max(1, Math.round(maxNumber));
+  const need = checklistNeed(props, options.length);
   const atLimit = max !== null && picked.length >= max;
   const optionValues = options.map((option) => option.value);
   return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(View, { style: { gap: 6 }, children: [
@@ -19547,6 +19650,7 @@ function Checklist({ props }) {
         picked.length,
         " selected",
         max !== null ? ` / ${max}` : "",
+        need > picked.length ? ` \xB7 need ${need - picked.length} more` : "",
         atLimit ? " \xB7 limit reached" : ""
       ] }),
       picked.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Pressable, { accessibilityRole: "button", onPress: () => setValue(binding.name, []), children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Text, { style: { color: theme.colors.accent, fontSize: 11.5 }, children: "Clear" }) }) : null
@@ -20036,8 +20140,51 @@ function Form({ props }) {
   const children3 = nodes(props.children);
   const submitLabel = optionalText(props.submit) ?? "Submit";
   const formNode = { kind: "node", type: "Form", key: "form", props };
+  const progress = formProgress(formNode);
+  const blocked = progress.blockers.length > 0;
   return /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(View, { style: { gap: 10 }, children: [
     /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(RenderNodes, { nodes: children3 }),
+    !answer2 && (progress.total > 1 || blocked) ? /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(View, { style: { gap: 4 }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: [
+          "Answered ",
+          progress.answered,
+          " / ",
+          progress.total
+        ] }),
+        progress.answered === progress.total && !blocked ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Text, { style: { color: theme.colors.statusSuccess, fontSize: 11.5 }, children: "All set" }) : null
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+        View,
+        {
+          style: {
+            height: 3,
+            borderRadius: 2,
+            backgroundColor: theme.colors.border,
+            overflow: "hidden"
+          },
+          children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+            View,
+            {
+              style: {
+                width: `${progress.total === 0 ? 0 : Math.round(progress.answered / progress.total * 100)}%`,
+                height: 3,
+                borderRadius: 2,
+                backgroundColor: theme.colors.accent
+              }
+            }
+          )
+        }
+      ),
+      progress.blockers.map((blocker, index) => /* @__PURE__ */ (0, import_jsx_runtime11.jsxs)(Text, { style: { color: theme.colors.statusWarning, fontSize: 11.5 }, children: [
+        blocker.label || "Checklist",
+        ": select at least ",
+        blocker.need,
+        " (",
+        blocker.selected,
+        " selected)"
+      ] }, index))
+    ] }) : null,
     answer2 ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
       View,
       {
@@ -20054,7 +20201,10 @@ function Form({ props }) {
         Pressable,
         {
           accessibilityRole: "button",
+          accessibilityState: { disabled: blocked },
+          disabled: blocked,
           onPress: () => {
+            if (blocked) return;
             const msg = formMessage(formNode);
             if (msg.trim() !== "") {
               void run([{ kind: "action", type: "send", text: msg }]);
@@ -20065,7 +20215,8 @@ function Form({ props }) {
             paddingHorizontal: 14,
             paddingVertical: 8,
             borderRadius: 8,
-            backgroundColor: theme.colors.accent
+            backgroundColor: theme.colors.accent,
+            opacity: blocked ? 0.45 : 1
           },
           children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Text, { style: { color: theme.colors.accentForeground, fontSize: 13, fontWeight: "600" }, children: submitLabel })
         }
@@ -20316,6 +20467,12 @@ function Carousel({ props }) {
   const { compact } = useUiRuntime();
   const children3 = nodes(props.children);
   return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(ScrollView, { horizontal: true, showsHorizontalScrollIndicator: !compact, children: /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(View, { style: { flexDirection: "row", gap: 12, paddingVertical: 2 }, children: children3.map((child2, idx) => /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(View, { style: { width: compact ? 260 : 320 }, children: /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(RenderNode, { node: child2 }) }, `${child2.key}:${idx}`)) }) });
+}
+function When({ props }) {
+  const condition = props.condition;
+  const shown = condition !== null && condition !== void 0 && condition !== false && condition !== 0 && condition !== "";
+  if (!shown) return null;
+  return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(RenderNodes, { nodes: nodes(props.children) });
 }
 
 // client/components/media.tsx
@@ -20927,22 +21084,78 @@ function Hotspots({ props }) {
   ] });
 }
 
-// client/components/project.tsx
+// client/components/visual.tsx
 var import_react20 = require("react");
 var import_jsx_runtime14 = require("react/jsx-runtime");
+function Visual({ props }) {
+  const { theme } = useUiRuntime();
+  const html = text(props.html);
+  const title = optionalText(props.title);
+  const initialHeight = Math.max(80, Math.round(finiteNumber(props.height) ?? 220));
+  const [height, setHeight] = (0, import_react20.useState)(initialHeight);
+  const [error, setError] = (0, import_react20.useState)(null);
+  const containerRef = (0, import_react20.useRef)(null);
+  const webSupported = canRenderWebIframe();
+  (0, import_react20.useEffect)(() => {
+    if (!webSupported || !containerRef.current) return;
+    setError(null);
+    return mountSandboxedAppIframe(containerRef.current, {
+      html,
+      theme,
+      height: initialHeight,
+      onHeight: setHeight,
+      onError: setError
+    });
+  }, [html, theme, webSupported, initialHeight]);
+  return /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(
+    View,
+    {
+      style: {
+        borderRadius: 10,
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: theme.colors.border,
+        backgroundColor: theme.colors.surface1,
+        overflow: "hidden"
+      },
+      children: [
+        title !== null && title.trim() !== "" ? /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+          View,
+          {
+            style: {
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              borderBottomWidth: StyleSheet.hairlineWidth,
+              borderBottomColor: theme.colors.border
+            },
+            children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, fontWeight: "600" }, children: title.trim() })
+          }
+        ) : null,
+        webSupported ? /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(View, { ref: containerRef, style: { width: "100%", minHeight: height } }) : /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(View, { style: { padding: 12, gap: 6 }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: "Interactive HTML (open on desktop or web to run):" }),
+          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { selectable: true, style: { color: theme.colors.foreground, fontFamily: "monospace", fontSize: 11.5 }, children: html })
+        ] }),
+        error ? /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.statusDanger, fontSize: 11.5, paddingHorizontal: 12, paddingBottom: 8 }, children: error }) : null
+      ]
+    }
+  );
+}
+
+// client/components/project.tsx
+var import_react21 = require("react");
+var import_jsx_runtime15 = require("react/jsx-runtime");
 var CHANGES_ROWS = 50;
 function Changes({ props }) {
   const { theme, agentId, blockKey } = useUiRuntime();
   const projectRpc = useProjectRpc();
   const rawTarget = optionalText(props.target);
   const pathsKey = JSON.stringify(props.paths ?? null);
-  const parsedPaths = (0, import_react20.useMemo)(() => parsePathFilter(props.paths), [pathsKey]);
-  const [state, setState] = (0, import_react20.useState)(null);
-  const [expandedFile, setExpandedFile] = (0, import_react20.useState)(null);
+  const parsedPaths = (0, import_react21.useMemo)(() => parsePathFilter(props.paths), [pathsKey]);
+  const [state, setState] = (0, import_react21.useState)(null);
+  const [expandedFile, setExpandedFile] = (0, import_react21.useState)(null);
   const requestKey = `${rawTarget ?? ""}|${JSON.stringify(parsedPaths.ok ? parsedPaths.value : null)}`;
-  const [expandedFor, setExpandedFor] = (0, import_react20.useState)(null);
+  const [expandedFor, setExpandedFor] = (0, import_react21.useState)(null);
   const showAll = expandedFor === requestKey;
-  (0, import_react20.useEffect)(() => {
+  (0, import_react21.useEffect)(() => {
     const parsedTarget = parseChangesTarget(rawTarget);
     if (!parsedTarget.ok || !parsedPaths.ok) return;
     let live = true;
@@ -20959,16 +21172,16 @@ function Changes({ props }) {
       live = false;
     };
   }, [agentId, blockKey, parsedPaths, projectRpc, rawTarget]);
-  if (!parsedPaths.ok) return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(ErrorLine, { message: parsedPaths.error });
+  if (!parsedPaths.ok) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: parsedPaths.error });
   if (state === null) {
-    return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(View, { style: { padding: 10, borderRadius: 8, backgroundColor: theme.colors.surface2 }, children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: "Reading changes\u2026" }) });
+    return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(View, { style: { padding: 10, borderRadius: 8, backgroundColor: theme.colors.surface2 }, children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: "Reading changes\u2026" }) });
   }
-  if (!state.ok) return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(ErrorLine, { message: state.message });
+  if (!state.ok) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: state.message });
   const totals2 = changeTotals(state.files);
   const patchByPath = new Map(state.patches.map((p) => [p.path, p.patch]));
   const shownFiles = showAll ? state.files : state.files.slice(0, CHANGES_ROWS);
   const hiddenFiles = state.files.length - shownFiles.length;
-  return /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
     View,
     {
       style: {
@@ -20979,7 +21192,7 @@ function Changes({ props }) {
         overflow: "hidden"
       },
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(
+        /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
           View,
           {
             style: {
@@ -20991,17 +21204,17 @@ function Changes({ props }) {
               borderBottomColor: theme.colors.border
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, fontWeight: "600" }, children: scopeLabel(state.scope) }),
-              /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12, fontFamily: "monospace" }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, fontWeight: "600" }, children: scopeLabel(state.scope) }),
+              /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12, fontFamily: "monospace" }, children: [
                 totals2.files,
                 " files \xB7",
                 " ",
-                /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(Text, { style: { color: theme.colors.statusSuccess }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.statusSuccess }, children: [
                   "+",
                   totals2.additions
                 ] }),
                 " ",
-                /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(Text, { style: { color: theme.colors.statusDanger }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.statusDanger }, children: [
                   "\u2212",
                   totals2.deletions
                 ] })
@@ -21012,7 +21225,7 @@ function Changes({ props }) {
         shownFiles.map((file, idx) => {
           const patch = patchByPath.get(file.path);
           const isOpen = expandedFile === file.path;
-          return /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(
+          return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
             View,
             {
               style: {
@@ -21020,7 +21233,7 @@ function Changes({ props }) {
                 borderTopColor: theme.colors.border
               },
               children: [
-                /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(
+                /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
                   Pressable,
                   {
                     onPress: () => setExpandedFile(isOpen ? null : file.path),
@@ -21031,14 +21244,14 @@ function Changes({ props }) {
                       paddingVertical: 7
                     },
                     children: [
-                      /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.foreground, fontFamily: "monospace", fontSize: 12, flex: 1 }, children: file.path }),
-                      /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontFamily: "monospace", fontSize: 12 }, children: [
-                        /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(Text, { style: { color: theme.colors.statusSuccess }, children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontFamily: "monospace", fontSize: 12, flex: 1 }, children: file.path }),
+                      /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontFamily: "monospace", fontSize: 12 }, children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.statusSuccess }, children: [
                           "+",
                           file.additions
                         ] }),
                         " ",
-                        /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(Text, { style: { color: theme.colors.statusDanger }, children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.statusDanger }, children: [
                           "\u2212",
                           file.deletions
                         ] })
@@ -21046,13 +21259,13 @@ function Changes({ props }) {
                     ]
                   }
                 ),
-                isOpen && patch ? /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(View, { style: { paddingHorizontal: 10, paddingBottom: 8 }, children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Diff, { props: { patch } }) }) : null
+                isOpen && patch ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(View, { style: { paddingHorizontal: 10, paddingBottom: 8 }, children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Diff, { props: { patch } }) }) : null
               ]
             },
             file.path
           );
         }),
-        hiddenFiles > 0 ? /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+        hiddenFiles > 0 ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
           Pressable,
           {
             onPress: () => setExpandedFor(requestKey),
@@ -21062,7 +21275,7 @@ function Changes({ props }) {
               borderTopWidth: StyleSheet.hairlineWidth,
               borderTopColor: theme.colors.border
             },
-            children: /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: [
+            children: /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: [
               "Show ",
               hiddenFiles,
               " more file",
@@ -21078,8 +21291,8 @@ function Commits({ props }) {
   const { theme, agentId, blockKey } = useUiRuntime();
   const projectRpc = useProjectRpc();
   const limitParsed = parseCommitLimit(props.limit);
-  const [state, setState] = (0, import_react20.useState)(null);
-  (0, import_react20.useEffect)(() => {
+  const [state, setState] = (0, import_react21.useState)(null);
+  (0, import_react21.useEffect)(() => {
     if (!limitParsed.ok) return;
     let live = true;
     void projectRpc.commits({ agentId: agentId ?? "gallery", blockKey, refresh: false }).then((res) => {
@@ -21089,13 +21302,13 @@ function Commits({ props }) {
       live = false;
     };
   }, [agentId, blockKey, limitParsed.ok, projectRpc]);
-  if (!limitParsed.ok) return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(ErrorLine, { message: limitParsed.error });
+  if (!limitParsed.ok) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: limitParsed.error });
   if (state === null) {
-    return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(View, { style: { padding: 10, borderRadius: 8, backgroundColor: theme.colors.surface2 }, children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: "Reading commits\u2026" }) });
+    return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(View, { style: { padding: 10, borderRadius: 8, backgroundColor: theme.colors.surface2 }, children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: "Reading commits\u2026" }) });
   }
-  if (!state.ok) return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(ErrorLine, { message: state.message });
+  if (!state.ok) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: state.message });
   const commits = limitParsed.value ? state.commits.slice(0, limitParsed.value) : state.commits;
-  return /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
     View,
     {
       style: {
@@ -21106,7 +21319,7 @@ function Commits({ props }) {
         overflow: "hidden"
       },
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(
+        /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
           View,
           {
             style: {
@@ -21118,12 +21331,12 @@ function Commits({ props }) {
               borderBottomColor: theme.colors.border
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, fontWeight: "600" }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, fontWeight: "600" }, children: [
                 state.branch ?? "HEAD",
                 " vs ",
                 state.base
               ] }),
-              /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: [
                 commits.length,
                 " commit",
                 commits.length === 1 ? "" : "s"
@@ -21131,7 +21344,7 @@ function Commits({ props }) {
             ]
           }
         ),
-        commits.map((c, idx) => /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(
+        commits.map((c, idx) => /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
           View,
           {
             style: {
@@ -21145,9 +21358,9 @@ function Commits({ props }) {
               borderTopColor: theme.colors.border
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.accent, fontFamily: "monospace", fontSize: 12 }, children: c.shortSha }),
-              /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { numberOfLines: 1, style: { color: theme.colors.foreground, fontSize: 12.5, flex: 1 }, children: c.subject }),
-              /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: c.author })
+              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.accent, fontFamily: "monospace", fontSize: 12 }, children: c.shortSha }),
+              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { numberOfLines: 1, style: { color: theme.colors.foreground, fontSize: 12.5, flex: 1 }, children: c.subject }),
+              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: c.author })
             ]
           },
           c.sha
@@ -21161,8 +21374,8 @@ function PullRequest({ props }) {
   const projectRpc = useProjectRpc();
   const rawTarget = optionalText(props.target);
   const parsedTarget = parsePullRequestTarget(rawTarget);
-  const [state, setState] = (0, import_react20.useState)(null);
-  (0, import_react20.useEffect)(() => {
+  const [state, setState] = (0, import_react21.useState)(null);
+  (0, import_react21.useEffect)(() => {
     if (!parsePullRequestTarget(rawTarget).ok) return;
     let live = true;
     setState(null);
@@ -21173,19 +21386,19 @@ function PullRequest({ props }) {
       live = false;
     };
   }, [agentId, projectRpc, rawTarget]);
-  if (!parsedTarget.ok) return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(ErrorLine, { message: parsedTarget.error });
+  if (!parsedTarget.ok) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: parsedTarget.error });
   if (state === null) {
-    return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(View, { style: { padding: 10, borderRadius: 8, backgroundColor: theme.colors.surface2 }, children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: "Reading pull request\u2026" }) });
+    return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(View, { style: { padding: 10, borderRadius: 8, backgroundColor: theme.colors.surface2 }, children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: "Reading pull request\u2026" }) });
   }
-  if (!state.ok) return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(ErrorLine, { message: state.message });
+  if (!state.ok) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: state.message });
   if (!state.pullRequest) {
-    return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(View, { style: { padding: 10, borderRadius: 8, backgroundColor: theme.colors.surface2 }, children: /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: [
+    return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(View, { style: { padding: 10, borderRadius: 8, backgroundColor: theme.colors.surface2 }, children: /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: [
       "No open pull request for ",
       state.branch ?? "this branch"
     ] }) });
   }
   const pr = state.pullRequest;
-  return /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
     View,
     {
       style: {
@@ -21197,16 +21410,16 @@ function PullRequest({ props }) {
         gap: 6
       },
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(ExternalLink2, { href: pr.url, children: /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(Text, { style: { color: theme.colors.accent, fontSize: 13.5, fontWeight: "600" }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ExternalLink2, { href: pr.url, children: /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.accent, fontSize: 13.5, fontWeight: "600" }, children: [
             "#",
             pr.number,
             " ",
             pr.title
           ] }) }),
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.statusSuccess, fontSize: 11.5, fontWeight: "600" }, children: pr.state })
+          /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.statusSuccess, fontSize: 11.5, fontWeight: "600" }, children: pr.state })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: [
           pr.headRef,
           " \u2192 ",
           pr.baseRef,
@@ -21223,9 +21436,9 @@ function Threads({ props }) {
   const { theme, agentId } = useUiRuntime();
   const projectRpc = useProjectRpc();
   const idsKey = JSON.stringify(props.ids ?? null);
-  const parsedIds = (0, import_react20.useMemo)(() => parseThreadIds(props.ids), [idsKey]);
-  const [state, setState] = (0, import_react20.useState)(null);
-  (0, import_react20.useEffect)(() => {
+  const parsedIds = (0, import_react21.useMemo)(() => parseThreadIds(props.ids), [idsKey]);
+  const [state, setState] = (0, import_react21.useState)(null);
+  (0, import_react21.useEffect)(() => {
     if (!parsedIds.ok) return;
     let live = true;
     void projectRpc.threads({
@@ -21238,13 +21451,13 @@ function Threads({ props }) {
       live = false;
     };
   }, [agentId, parsedIds, projectRpc]);
-  if (!parsedIds.ok) return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(ErrorLine, { message: parsedIds.error });
+  if (!parsedIds.ok) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: parsedIds.error });
   if (state === null) {
-    return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(View, { style: { padding: 10, borderRadius: 8, backgroundColor: theme.colors.surface2 }, children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: "Reading threads\u2026" }) });
+    return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(View, { style: { padding: 10, borderRadius: 8, backgroundColor: theme.colors.surface2 }, children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: "Reading threads\u2026" }) });
   }
-  if (!state.ok) return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(ErrorLine, { message: state.message });
-  return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(View, { style: { gap: 6 }, children: state.threads.map(
-    (t) => t.found ? /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(
+  if (!state.ok) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: state.message });
+  return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(View, { style: { gap: 6 }, children: state.threads.map(
+    (t) => t.found ? /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
       View,
       {
         style: {
@@ -21256,22 +21469,22 @@ function Threads({ props }) {
           gap: 4
         },
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 13, fontWeight: "600", flex: 1 }, children: t.title }),
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.accent, fontSize: 11.5 }, children: threadStatusLabel(t) })
+          /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 13, fontWeight: "600", flex: 1 }, children: t.title }),
+            /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.accent, fontSize: 11.5 }, children: threadStatusLabel(t) })
           ] }),
-          t.lastMessage ? /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { numberOfLines: 2, style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: t.lastMessage.text }) : null
+          t.lastMessage ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { numberOfLines: 2, style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: t.lastMessage.text }) : null
         ]
       },
       t.id
-    ) : /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(ErrorLine, { message: `Thread ${t.id} not found` }, t.id)
+    ) : /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: `Thread ${t.id} not found` }, t.id)
   ) });
 }
 function Environments() {
   const { theme, agentId } = useUiRuntime();
   const projectRpc = useProjectRpc();
-  const [state, setState] = (0, import_react20.useState)(null);
-  (0, import_react20.useEffect)(() => {
+  const [state, setState] = (0, import_react21.useState)(null);
+  (0, import_react21.useEffect)(() => {
     let live = true;
     void projectRpc.environments({ agentId: agentId ?? "gallery" }).then((res) => {
       if (live) setState(res);
@@ -21281,10 +21494,10 @@ function Environments() {
     };
   }, [agentId, projectRpc]);
   if (state === null) {
-    return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(View, { style: { padding: 10, borderRadius: 8, backgroundColor: theme.colors.surface2 }, children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: "Reading environments\u2026" }) });
+    return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(View, { style: { padding: 10, borderRadius: 8, backgroundColor: theme.colors.surface2 }, children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: "Reading environments\u2026" }) });
   }
-  if (!state.ok) return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(ErrorLine, { message: state.message });
-  return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(View, { style: { gap: 6 }, children: state.environments.map((env) => /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(
+  if (!state.ok) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: state.message });
+  return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(View, { style: { gap: 6 }, children: state.environments.map((env) => /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
     View,
     {
       style: {
@@ -21296,20 +21509,20 @@ function Environments() {
         gap: 4
       },
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(Text, { style: { color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }, children: [
             env.name ?? env.id,
             " ",
             env.branch ? `(${env.branch})` : ""
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: [
             env.kind,
             " \xB7 ",
             env.threadCounts.live,
             " active"
           ] })
         ] }),
-        env.path ? /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontFamily: "monospace", fontSize: 11.5 }, children: env.path }) : null
+        env.path ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontFamily: "monospace", fontSize: 11.5 }, children: env.path }) : null
       ]
     },
     env.id
@@ -21317,15 +21530,15 @@ function Environments() {
 }
 function Acceptance({ props }) {
   const { theme } = useUiRuntime();
-  const parsed = (0, import_react20.useMemo)(
+  const parsed = (0, import_react21.useMemo)(
     () => readAcceptance(props.criteria, props.columns),
     [props.criteria, props.columns]
   );
-  if (!parsed.ok) return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(ErrorLine, { message: parsed.error });
+  if (!parsed.ok) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: parsed.error });
   const { report } = parsed;
   const verdict = acceptanceVerdict(report);
-  return /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(View, { style: { gap: 8 }, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { gap: 8 }, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
       View,
       {
         style: {
@@ -21335,10 +21548,10 @@ function Acceptance({ props }) {
           borderWidth: StyleSheet.hairlineWidth,
           borderColor: theme.colors.border
         },
-        children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }, children: verdictLine(verdict) })
+        children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }, children: verdictLine(verdict) })
       }
     ),
-    /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
       View,
       {
         style: {
@@ -21347,7 +21560,7 @@ function Acceptance({ props }) {
           borderColor: theme.colors.border,
           overflow: "hidden"
         },
-        children: report.criteria.map((crit, idx) => /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(
+        children: report.criteria.map((crit, idx) => /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
           View,
           {
             style: {
@@ -21358,10 +21571,10 @@ function Acceptance({ props }) {
               gap: 4
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, fontWeight: "600" }, children: crit.name }),
-              /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(View, { style: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, children: (crit.cells ?? [crit.own]).map((chk, cIdx) => {
+              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, fontWeight: "600" }, children: crit.name }),
+              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(View, { style: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, children: (crit.cells ?? [crit.own]).map((chk, cIdx) => {
                 const color = chk.status === "passed" ? theme.colors.statusSuccess : chk.status === "failed" ? theme.colors.statusDanger : chk.status === "claimed" || chk.status === "blocked" ? theme.colors.statusWarning : theme.colors.foregroundMuted;
-                return /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(Text, { style: { color, fontSize: 11.5 }, children: [
+                return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color, fontSize: 11.5 }, children: [
                   report.columns[cIdx] ? `${report.columns[cIdx]}: ` : "",
                   checkLabel(chk)
                 ] }, cIdx);
@@ -21376,10 +21589,10 @@ function Acceptance({ props }) {
 }
 function Compare({ props }) {
   const { theme, compact } = useUiRuntime();
-  const parsed = (0, import_react20.useMemo)(() => readCompare(props.images), [props.images]);
-  if (!parsed.ok) return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(ErrorLine, { message: parsed.error });
+  const parsed = (0, import_react21.useMemo)(() => readCompare(props.images), [props.images]);
+  if (!parsed.ok) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: parsed.error });
   const { images } = parsed;
-  return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(View, { style: { flexDirection: compact ? "column" : "row", gap: 10 }, children: images.map((img, idx) => /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(View, { style: { flexDirection: compact ? "column" : "row", gap: 10 }, children: images.map((img, idx) => /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
     View,
     {
       style: {
@@ -21392,8 +21605,8 @@ function Compare({ props }) {
         gap: 4
       },
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12, fontWeight: "600" }, children: img.label }),
-        /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(LoadedImageView, { src: img.src, alt: img.label, height: 180 })
+        /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12, fontWeight: "600" }, children: img.label }),
+        /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(LoadedImageView, { src: img.src, alt: img.label, height: 180 })
       ]
     },
     idx
@@ -21401,12 +21614,12 @@ function Compare({ props }) {
 }
 function Transcript({ props }) {
   const { theme, loadAudio, playAudio } = useUiRuntime();
-  const parsed = (0, import_react20.useMemo)(() => readTracks(props.tracks), [props.tracks]);
+  const parsed = (0, import_react21.useMemo)(() => readTracks(props.tracks), [props.tracks]);
   const audioPath = optionalText(props.audio);
-  if (!parsed.ok) return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(ErrorLine, { message: parsed.error });
-  const analysis = (0, import_react20.useMemo)(() => analyse(parsed.tracks), [parsed.tracks]);
-  return /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(View, { style: { gap: 8 }, children: [
-    audioPath && loadAudio && playAudio ? /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(
+  if (!parsed.ok) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: parsed.error });
+  const analysis = (0, import_react21.useMemo)(() => analyse(parsed.tracks), [parsed.tracks]);
+  return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { gap: 8 }, children: [
+    audioPath && loadAudio && playAudio ? /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
       Pressable,
       {
         onPress: () => {
@@ -21425,14 +21638,14 @@ function Transcript({ props }) {
           backgroundColor: theme.colors.accent
         },
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Icon2, { name: "Play", size: 12, color: theme.colors.accentForeground }),
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.accentForeground, fontSize: 12, fontWeight: "600" }, children: "Play recording" })
+          /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Icon2, { name: "Play", size: 12, color: theme.colors.accentForeground }),
+          /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.accentForeground, fontSize: 12, fontWeight: "600" }, children: "Play recording" })
         ]
       }
     ) : null,
     parsed.tracks.map((track, idx) => {
       const comp = idx > 0 && analysis ? analysis.comparisons[idx - 1] : null;
-      return /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(
+      return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
         View,
         {
           style: {
@@ -21444,14 +21657,14 @@ function Transcript({ props }) {
             gap: 4
           },
           children: [
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between" }, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, fontWeight: "600" }, children: track.name }),
-              comp ? /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(Text, { style: { color: theme.colors.accent, fontSize: 11.5 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between" }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, fontWeight: "600" }, children: track.name }),
+              comp ? /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.accent, fontSize: 11.5 }, children: [
                 comp.wer !== null ? `WER ${formatWer(comp.wer)} \xB7 ` : "",
                 countsText(comp.counts)
-              ] }) : /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: "Reference" })
+              ] }) : /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: "Reference" })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { selectable: true, style: { color: theme.colors.foreground, fontSize: 12.5, lineHeight: 19 }, children: track.words.map((w) => w.text).join(" ") })
+            /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { selectable: true, style: { color: theme.colors.foreground, fontSize: 12.5, lineHeight: 19 }, children: track.words.map((w) => w.text).join(" ") })
           ]
         },
         idx
@@ -21461,15 +21674,15 @@ function Transcript({ props }) {
 }
 function Provenance({ props }) {
   const { theme } = useUiRuntime();
-  const parsed = (0, import_react20.useMemo)(
+  const parsed = (0, import_react21.useMemo)(
     () => readProvenance(props.stages, props.expected),
     [props.stages, props.expected]
   );
-  if (!parsed.ok) return /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(ErrorLine, { message: parsed.error });
+  if (!parsed.ok) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: parsed.error });
   const { provenance } = parsed;
-  return /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(View, { style: { gap: 8 }, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, fontWeight: "600" }, children: chainSummary(provenance) }),
-    provenance.mismatches.map((m, idx) => /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { gap: 8 }, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, fontWeight: "600" }, children: chainSummary(provenance) }),
+    provenance.mismatches.map((m, idx) => /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
       View,
       {
         style: {
@@ -21479,11 +21692,11 @@ function Provenance({ props }) {
           borderWidth: StyleSheet.hairlineWidth,
           borderColor: theme.colors.statusDanger
         },
-        children: /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.statusDanger, fontSize: 12 }, children: mismatchText(provenance.stages, m) })
+        children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.statusDanger, fontSize: 12 }, children: mismatchText(provenance.stages, m) })
       },
       idx
     )),
-    /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(View, { style: { gap: 6 }, children: provenance.stages.map((stage, idx) => /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(
+    /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(View, { style: { gap: 6 }, children: provenance.stages.map((stage, idx) => /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
       View,
       {
         style: {
@@ -21495,15 +21708,15 @@ function Provenance({ props }) {
           gap: 4
         },
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between" }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(Text, { style: { color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between" }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }, children: [
               idx + 1,
               ". ",
               stage.name
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: stage.status })
+            /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: stage.status })
           ] }),
-          stage.facts.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(Text, { selectable: true, style: { color: theme.colors.foregroundMuted, fontSize: 11.5, fontFamily: "monospace" }, children: stage.facts.map((f) => `${f.key}: ${f.value}`).join(" \xB7 ") }) : null
+          stage.facts.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { selectable: true, style: { color: theme.colors.foregroundMuted, fontSize: 11.5, fontFamily: "monospace" }, children: stage.facts.map((f) => `${f.key}: ${f.value}`).join(" \xB7 ") }) : null
         ]
       },
       idx
@@ -21512,7 +21725,7 @@ function Provenance({ props }) {
 }
 
 // client/components/widgets.tsx
-var import_react21 = require("react");
+var import_react22 = require("react");
 
 // shared/logic/widget-logic.ts
 var STOPPED = { banked: 0, startedAt: null };
@@ -21584,21 +21797,21 @@ function parseCards(items) {
 }
 
 // client/components/widgets.tsx
-var import_jsx_runtime15 = require("react/jsx-runtime");
+var import_jsx_runtime16 = require("react/jsx-runtime");
 function Timer({ props }) {
   const { theme } = useUiRuntime();
   const totalSeconds = finiteNumber(props.seconds);
   const label5 = optionalText(props.label) ?? (totalSeconds !== null ? "Timer" : "Stopwatch");
-  const [clock, setClock] = (0, import_react21.useState)(STOPPED);
-  const [now, setNow] = (0, import_react21.useState)(() => Date.now());
-  (0, import_react21.useEffect)(() => {
+  const [clock, setClock] = (0, import_react22.useState)(STOPPED);
+  const [now, setNow] = (0, import_react22.useState)(() => Date.now());
+  (0, import_react22.useEffect)(() => {
     if (clock.startedAt === null) return;
     const id = setInterval(() => setNow(Date.now()), 200);
     return () => clearInterval(id);
   }, [clock.startedAt]);
   const running = clock.startedAt !== null;
   const shownSeconds = totalSeconds !== null ? countdownSeconds(remainingMs(clock, totalSeconds * 1e3, now)) : Math.floor(elapsedMs(clock, now) / 1e3);
-  return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
     View,
     {
       style: {
@@ -21612,12 +21825,12 @@ function Timer({ props }) {
         backgroundColor: theme.colors.surface2
       },
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { gap: 2 }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: label5 }),
-          /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 22, fontWeight: "700", fontFamily: "monospace" }, children: formatClock2(shownSeconds) })
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { gap: 2 }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: label5 }),
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 22, fontWeight: "700", fontFamily: "monospace" }, children: formatClock2(shownSeconds) })
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { flexDirection: "row", gap: 8 }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { flexDirection: "row", gap: 8 }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
             Pressable,
             {
               onPress: () => {
@@ -21631,10 +21844,10 @@ function Timer({ props }) {
                 borderRadius: 6,
                 backgroundColor: theme.colors.accent
               },
-              children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.accentForeground, fontSize: 12.5, fontWeight: "600" }, children: running ? "Pause" : "Start" })
+              children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.accentForeground, fontSize: 12.5, fontWeight: "600" }, children: running ? "Pause" : "Start" })
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
             Pressable,
             {
               onPress: () => setClock(STOPPED),
@@ -21644,7 +21857,7 @@ function Timer({ props }) {
                 borderRadius: 6,
                 backgroundColor: theme.colors.surface1
               },
-              children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5 }, children: "Reset" })
+              children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5 }, children: "Reset" })
             }
           )
         ] })
@@ -21660,13 +21873,13 @@ function Quiz({ props }) {
     questions.map(() => null),
     (v) => Array.isArray(v) ? v.map((x) => typeof x === "number" ? x : null) : null
   );
-  if (questions.length === 0) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: "Quiz has no valid questions" });
+  if (questions.length === 0) return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(ErrorLine, { message: "Quiz has no valid questions" });
   const answered = picks.filter((p) => p !== null).length;
   const score = quizScore(questions, picks);
-  return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { gap: 10 }, children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { gap: 10 }, children: [
     questions.map((q, qIdx) => {
       const picked = picks[qIdx] ?? null;
-      return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
+      return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
         View,
         {
           style: {
@@ -21678,16 +21891,16 @@ function Quiz({ props }) {
             gap: 8
           },
           children: [
-            /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(Text, { style: { color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }, children: [
               qIdx + 1,
               ". ",
               q.q
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(View, { style: { gap: 6 }, children: q.options.map((opt, oIdx) => {
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(View, { style: { gap: 6 }, children: q.options.map((opt, oIdx) => {
               const isPicked = picked === oIdx;
               const isCorrect = q.answer === oIdx;
               const borderColor = picked === null ? theme.colors.border : isCorrect ? theme.colors.statusSuccess : isPicked ? theme.colors.statusDanger : theme.colors.border;
-              return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+              return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
                 Pressable,
                 {
                   onPress: () => setPicks((prev) => {
@@ -21703,18 +21916,18 @@ function Quiz({ props }) {
                     borderColor,
                     backgroundColor: theme.colors.surface1
                   },
-                  children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5 }, children: opt })
+                  children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5 }, children: opt })
                 },
                 oIdx
               );
             }) }),
-            picked !== null && q.why ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: q.why }) : null
+            picked !== null && q.why ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: q.why }) : null
           ]
         },
         qIdx
       );
     }),
-    answered > 0 ? /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: [
+    answered > 0 ? /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: [
       "Score: ",
       score,
       " / ",
@@ -21725,12 +21938,12 @@ function Quiz({ props }) {
 function Flashcards({ props }) {
   const { theme } = useUiRuntime();
   const cards = parseCards(props.cards);
-  const [index, setIndex] = (0, import_react21.useState)(0);
-  const [flipped, setFlipped] = (0, import_react21.useState)(false);
-  if (cards.length === 0) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: "Flashcards has no valid cards" });
+  const [index, setIndex] = (0, import_react22.useState)(0);
+  const [flipped, setFlipped] = (0, import_react22.useState)(false);
+  if (cards.length === 0) return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(ErrorLine, { message: "Flashcards has no valid cards" });
   const card = cards[Math.min(index, cards.length - 1)];
-  return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { gap: 8 }, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { gap: 8 }, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
       Pressable,
       {
         onPress: () => setFlipped((f) => !f),
@@ -21746,7 +21959,7 @@ function Flashcards({ props }) {
           gap: 6
         },
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11 }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11 }, children: [
             flipped ? "Back" : "Front",
             " \xB7 Card ",
             index + 1,
@@ -21754,12 +21967,12 @@ function Flashcards({ props }) {
             cards.length,
             " (tap to flip)"
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 14, fontWeight: "600", textAlign: "center" }, children: flipped ? card.back : card.front })
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 14, fontWeight: "600", textAlign: "center" }, children: flipped ? card.back : card.front })
         ]
       }
     ),
-    /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between" }, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between" }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
         Pressable,
         {
           onPress: () => {
@@ -21767,10 +21980,10 @@ function Flashcards({ props }) {
             setIndex((i) => i > 0 ? i - 1 : cards.length - 1);
           },
           style: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6, backgroundColor: theme.colors.surface2 },
-          children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12 }, children: "Previous" })
+          children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12 }, children: "Previous" })
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
         Pressable,
         {
           onPress: () => {
@@ -21778,7 +21991,7 @@ function Flashcards({ props }) {
             setIndex((i) => (i + 1) % cards.length);
           },
           style: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6, backgroundColor: theme.colors.surface2 },
-          children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12 }, children: "Next" })
+          children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12 }, children: "Next" })
         }
       )
     ] })
@@ -21787,10 +22000,10 @@ function Flashcards({ props }) {
 function Walkthrough({ props }) {
   const { theme, compact } = useUiRuntime();
   const { steps } = parseSteps(props.steps);
-  const [stepIdx, setStepIdx] = (0, import_react21.useState)(0);
-  if (steps.length === 0) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: "Walkthrough has no steps" });
+  const [stepIdx, setStepIdx] = (0, import_react22.useState)(0);
+  if (steps.length === 0) return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(ErrorLine, { message: "Walkthrough has no steps" });
   const current = steps[Math.min(stepIdx, steps.length - 1)];
-  return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
     View,
     {
       style: {
@@ -21802,16 +22015,16 @@ function Walkthrough({ props }) {
         gap: 10
       },
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 13.5, fontWeight: "600" }, children: current.title || `Step ${stepIdx + 1}` }),
-          /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 13.5, fontWeight: "600" }, children: current.title || `Step ${stepIdx + 1}` }),
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: [
             stepIdx + 1,
             " / ",
             steps.length
           ] })
         ] }),
-        current.body ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(MarkdownText, { text: current.body, theme, compact }) : null,
-        current.code ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+        current.body ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(MarkdownText, { text: current.body, theme, compact }) : null,
+        current.code ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
           View,
           {
             style: {
@@ -21821,11 +22034,11 @@ function Walkthrough({ props }) {
               borderWidth: StyleSheet.hairlineWidth,
               borderColor: theme.colors.border
             },
-            children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { selectable: true, style: { color: theme.colors.foreground, fontFamily: "monospace", fontSize: 12 }, children: current.code })
+            children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { selectable: true, style: { color: theme.colors.foreground, fontFamily: "monospace", fontSize: 12 }, children: current.code })
           }
         ) : null,
-        /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between" }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between" }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
             Pressable,
             {
               disabled: stepIdx === 0,
@@ -21837,10 +22050,10 @@ function Walkthrough({ props }) {
                 backgroundColor: theme.colors.surface1,
                 opacity: stepIdx === 0 ? 0.4 : 1
               },
-              children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12 }, children: "Back" })
+              children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12 }, children: "Back" })
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
             Pressable,
             {
               disabled: stepIdx >= steps.length - 1,
@@ -21852,7 +22065,7 @@ function Walkthrough({ props }) {
                 backgroundColor: theme.colors.accent,
                 opacity: stepIdx >= steps.length - 1 ? 0.4 : 1
               },
-              children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.accentForeground, fontSize: 12, fontWeight: "600" }, children: "Next" })
+              children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.accentForeground, fontSize: 12, fontWeight: "600" }, children: "Next" })
             }
           )
         ] })
@@ -21873,9 +22086,9 @@ function Plan({ props }) {
     comments: props.comments === true,
     editable: props.editable === true
   });
-  if (error) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: error });
+  if (error) return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(ErrorLine, { message: error });
   const total = planTotal(steps, checked);
-  return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { gap: 8 }, children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { gap: 8 }, children: [
     steps.map((step, idx) => {
       const isOn = checked[idx] !== false;
       const original = { title: step.title, detail: step.detail ?? "" };
@@ -21885,7 +22098,7 @@ function Plan({ props }) {
         next[idx] = !isOn;
         return next;
       });
-      return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
+      return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
         View,
         {
           style: {
@@ -21899,14 +22112,14 @@ function Plan({ props }) {
             backgroundColor: theme.colors.surface2
           },
           children: [
-            /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Pressable, { accessibilityRole: "checkbox", accessibilityState: { checked: isOn }, onPress: toggle, style: { paddingTop: 1 }, children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(CheckBox, { checked: isOn }) }),
-            /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { flex: 1, gap: 4 }, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Pressable, { onPress: toggle, style: { flexDirection: "row", justifyContent: "space-between", gap: 8 }, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 13, fontWeight: "600", flex: 1 }, children: hasOwnNumber(shown.title) ? shown.title : `${idx + 1}. ${shown.title}` }),
-                step.estimate ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: step.estimate }) : null
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Pressable, { accessibilityRole: "checkbox", accessibilityState: { checked: isOn }, onPress: toggle, style: { paddingTop: 1 }, children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(CheckBox, { checked: isOn }) }),
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { flex: 1, gap: 4 }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(Pressable, { onPress: toggle, style: { flexDirection: "row", justifyContent: "space-between", gap: 8 }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 13, fontWeight: "600", flex: 1 }, children: hasOwnNumber(shown.title) ? shown.title : `${idx + 1}. ${shown.title}` }),
+                step.estimate ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: step.estimate }) : null
               ] }),
-              shown.detail ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(InlineMarkdown, { text: shown.detail, theme }) }) : null,
-              step.files.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(View, { style: { flexDirection: "row", flexWrap: "wrap", gap: 6 }, children: step.files.map((f, fIdx) => /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+              shown.detail ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(InlineMarkdown, { text: shown.detail, theme }) }) : null,
+              step.files.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(View, { style: { flexDirection: "row", flexWrap: "wrap", gap: 6 }, children: step.files.map((f, fIdx) => /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
                 Text,
                 {
                   style: { color: theme.colors.foregroundMuted, fontFamily: "monospace", fontSize: 11 },
@@ -21921,9 +22134,9 @@ function Plan({ props }) {
         idx
       );
     }),
-    /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: total.total ? `Estimated total: ${formatQuantity(total.total)}` : `${checked.filter(Boolean).length} steps selected` }),
-      answer2 ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.statusSuccess, fontSize: 12 }, children: "Approved" }) : /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: total.total ? `Estimated total: ${formatQuantity(total.total)}` : `${checked.filter(Boolean).length} steps selected` }),
+      answer2 ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.statusSuccess, fontSize: 12 }, children: "Approved" }) : /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
         Pressable,
         {
           onPress: () => {
@@ -21936,7 +22149,7 @@ function Plan({ props }) {
             borderRadius: 8,
             backgroundColor: theme.colors.accent
           },
-          children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.accentForeground, fontSize: 12.5, fontWeight: "600" }, children: submitLabel })
+          children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.accentForeground, fontSize: 12.5, fontWeight: "600" }, children: submitLabel })
         }
       )
     ] })
@@ -21946,7 +22159,7 @@ function Decision({ props }) {
   const { theme, run } = useUiRuntime();
   const feedback = useItemFeedback(`decision:${propsKey(props.options)}`, { comments: props.comments === true, editable: false });
   const parsed = readDecision(props.options, props.criteria);
-  if (!parsed.ok) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: parsed.error });
+  if (!parsed.ok) return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(ErrorLine, { message: parsed.error });
   const { model } = parsed;
   const [weights, setWeights] = usePersistedState(
     `decision:${propsKey(props)}`,
@@ -21956,12 +22169,12 @@ function Decision({ props }) {
   const ranked = rankOptions(model, weights);
   const step = weightStep(weights);
   const maxW = weightMax(weights);
-  return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { gap: 10 }, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { gap: 6 }, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5, fontWeight: "600" }, children: "Criteria weights" }),
-      /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(View, { style: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, children: model.criteria.map((c, cIdx) => {
+  return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { gap: 10 }, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { gap: 6 }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5, fontWeight: "600" }, children: "Criteria weights" }),
+      /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(View, { style: { flexDirection: "row", flexWrap: "wrap", gap: 8 }, children: model.criteria.map((c, cIdx) => {
         const w = weights[cIdx] ?? c.weight;
-        return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
+        return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
           View,
           {
             style: {
@@ -21976,24 +22189,24 @@ function Decision({ props }) {
               borderColor: theme.colors.border
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12 }, children: c.name }),
-              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12 }, children: c.name }),
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
                 Pressable,
                 {
                   onPress: () => setWeights(
                     (prev) => prev.map((val, i) => i === cIdx ? nudgeWeight(val, -1, step, maxW) : val)
                   ),
-                  children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 13, paddingHorizontal: 4 }, children: "\u2212" })
+                  children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 13, paddingHorizontal: 4 }, children: "\u2212" })
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.accent, fontSize: 12, fontWeight: "600", fontFamily: "monospace" }, children: round(w, 2) }),
-              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.accent, fontSize: 12, fontWeight: "600", fontFamily: "monospace" }, children: round(w, 2) }),
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
                 Pressable,
                 {
                   onPress: () => setWeights(
                     (prev) => prev.map((val, i) => i === cIdx ? nudgeWeight(val, 1, step, maxW) : val)
                   ),
-                  children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 13, paddingHorizontal: 4 }, children: "+" })
+                  children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 13, paddingHorizontal: 4 }, children: "+" })
                 }
               )
             ]
@@ -22002,10 +22215,10 @@ function Decision({ props }) {
         );
       }) })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(View, { style: { gap: 8 }, children: ranked.map((entry, rIdx) => {
+    /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(View, { style: { gap: 8 }, children: ranked.map((entry, rIdx) => {
       const opt = model.options[entry.index];
       const isLeader = rIdx === 0;
-      return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
+      return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
         View,
         {
           style: {
@@ -22017,23 +22230,23 @@ function Decision({ props }) {
             gap: 6
           },
           children: [
-            /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 13.5, fontWeight: "600" }, children: opt.name }),
-              /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.foreground, fontSize: 13, fontWeight: isLeader ? "700" : "500" }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 13.5, fontWeight: "600" }, children: opt.name }),
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(Text, { style: { color: theme.colors.foreground, fontSize: 13, fontWeight: isLeader ? "700" : "500" }, children: [
                 round(entry.total, 2),
                 " / ",
                 model.scale
               ] })
             ] }),
-            opt.pros.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.statusSuccess, fontSize: 12 }, children: [
+            opt.pros.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(Text, { style: { color: theme.colors.statusSuccess, fontSize: 12 }, children: [
               "+ ",
               opt.pros.join(" \xB7 ")
             ] }) : null,
-            opt.cons.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.statusWarning, fontSize: 12 }, children: [
+            opt.cons.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(Text, { style: { color: theme.colors.statusWarning, fontSize: 12 }, children: [
               "\u2212 ",
               opt.cons.join(" \xB7 ")
             ] }) : null,
-            /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
               Pressable,
               {
                 onPress: () => {
@@ -22047,7 +22260,7 @@ function Decision({ props }) {
                   borderRadius: 6,
                   backgroundColor: isLeader ? theme.colors.accent : theme.colors.surface1
                 },
-                children: /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
+                children: /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
                   Text,
                   {
                     style: {
@@ -22074,26 +22287,26 @@ function Decision({ props }) {
 function Estimate({ props }) {
   const { theme } = useUiRuntime();
   const { tasks, error } = readEstimate(props.tasks);
-  if (error) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: error });
+  if (error) return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(ErrorLine, { message: error });
   const unit = estimateUnit(props.unit);
   const estimates = tasks.map(estimateTask);
   const totals2 = estimateTotals(estimates);
-  return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { gap: 10 }, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { flexDirection: "row", gap: 8 }, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { flex: 1, padding: 10, borderRadius: 8, backgroundColor: theme.colors.surface2 }, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11 }, children: "P50 (Expected)" }),
-        /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 16, fontWeight: "700" }, children: formatWithUnit(totals2.p50, unit) })
+  return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { gap: 10 }, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { flexDirection: "row", gap: 8 }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { flex: 1, padding: 10, borderRadius: 8, backgroundColor: theme.colors.surface2 }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11 }, children: "P50 (Expected)" }),
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 16, fontWeight: "700" }, children: formatWithUnit(totals2.p50, unit) })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { flex: 1, padding: 10, borderRadius: 8, backgroundColor: theme.colors.surface2 }, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11 }, children: "P80" }),
-        /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.accent, fontSize: 16, fontWeight: "700" }, children: formatWithUnit(totals2.p80, unit) })
+      /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { flex: 1, padding: 10, borderRadius: 8, backgroundColor: theme.colors.surface2 }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11 }, children: "P80" }),
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.accent, fontSize: 16, fontWeight: "700" }, children: formatWithUnit(totals2.p80, unit) })
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { flex: 1, padding: 10, borderRadius: 8, backgroundColor: theme.colors.surface2 }, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11 }, children: "P90 (Safe)" }),
-        /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.statusWarning, fontSize: 16, fontWeight: "700" }, children: formatWithUnit(totals2.p90, unit) })
+      /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { flex: 1, padding: 10, borderRadius: 8, backgroundColor: theme.colors.surface2 }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11 }, children: "P90 (Safe)" }),
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.statusWarning, fontSize: 16, fontWeight: "700" }, children: formatWithUnit(totals2.p90, unit) })
       ] })
     ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
       View,
       {
         style: {
@@ -22102,7 +22315,7 @@ function Estimate({ props }) {
           borderColor: theme.colors.border,
           overflow: "hidden"
         },
-        children: estimates.map((est, idx) => /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
+        children: estimates.map((est, idx) => /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
           View,
           {
             style: {
@@ -22114,8 +22327,8 @@ function Estimate({ props }) {
               borderTopColor: theme.colors.border
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, flex: 1 }, children: est.task.title }),
-              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12, fontFamily: "monospace" }, children: est.error ? est.error : `${est.task.low} / ${round(est.likely, 1)} / ${est.task.high} ${unit}` })
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, flex: 1 }, children: est.task.title }),
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12, fontFamily: "monospace" }, children: est.error ? est.error : `${est.task.low} / ${round(est.likely, 1)} / ${est.task.high} ${unit}` })
             ]
           },
           idx
@@ -22127,9 +22340,9 @@ function Estimate({ props }) {
 function Board({ props }) {
   const { theme, compact } = useUiRuntime();
   const parsed = readBoard(props.items, props.columns);
-  if (!parsed.ok) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: parsed.error });
+  if (!parsed.ok) return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(ErrorLine, { message: parsed.error });
   const board = parsed.value;
-  return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ScrollView, { horizontal: true, showsHorizontalScrollIndicator: !compact, children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(View, { style: { flexDirection: "row", gap: 10 }, children: board.columns.map((col) => /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(ScrollView, { horizontal: true, showsHorizontalScrollIndicator: !compact, children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(View, { style: { flexDirection: "row", gap: 10 }, children: board.columns.map((col) => /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
     View,
     {
       style: {
@@ -22142,11 +22355,11 @@ function Board({ props }) {
         gap: 6
       },
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, fontWeight: "600" }, children: col.label }),
-          /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: col.cards.length })
+        /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, fontWeight: "600" }, children: col.label }),
+          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: col.cards.length })
         ] }),
-        col.cards.map((card) => /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
+        col.cards.map((card) => /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
           View,
           {
             style: {
@@ -22158,12 +22371,12 @@ function Board({ props }) {
               gap: 4
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", gap: 6 }, children: [
-                card.key ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11, fontFamily: "monospace" }, children: card.key }) : null,
-                card.priority ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.accent, fontSize: 10.5 }, children: card.priority }) : null
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", gap: 6 }, children: [
+                card.key ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11, fontFamily: "monospace" }, children: card.key }) : null,
+                card.priority ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.accent, fontSize: 10.5 }, children: card.priority }) : null
               ] }),
-              card.url ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ExternalLink2, { href: card.url, children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, fontWeight: "500" }, children: card.title }) }) : /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, fontWeight: "500" }, children: card.title }),
-              card.owners.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11 }, children: card.owners.join(", ") }) : null
+              card.url ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(ExternalLink2, { href: card.url, children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, fontWeight: "500" }, children: card.title }) }) : /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, fontWeight: "500" }, children: card.title }),
+              card.owners.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11 }, children: card.owners.join(", ") }) : null
             ]
           },
           card.id
@@ -22175,11 +22388,11 @@ function Board({ props }) {
 }
 function Roadmap({ props }) {
   const { theme } = useUiRuntime();
-  const today = (0, import_react21.useMemo)(() => localDay(/* @__PURE__ */ new Date()), []);
+  const today = (0, import_react22.useMemo)(() => localDay(/* @__PURE__ */ new Date()), []);
   const parsed = readRoadmap(props.items, today);
-  if (!parsed.ok) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: parsed.error });
+  if (!parsed.ok) return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(ErrorLine, { message: parsed.error });
   const roadmap = parsed.value;
-  return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(View, { style: { gap: 8 }, children: roadmap.lanes.map((lane, lIdx) => /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(View, { style: { gap: 8 }, children: roadmap.lanes.map((lane, lIdx) => /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
     View,
     {
       style: {
@@ -22191,22 +22404,22 @@ function Roadmap({ props }) {
         gap: 8
       },
       children: [
-        lane.name ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5, fontWeight: "600" }, children: lane.name }) : null,
+        lane.name ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5, fontWeight: "600" }, children: lane.name }) : null,
         lane.items.map((item) => {
           const leftPct = Math.max(0, Math.min(95, axisShare(item.start, roadmap) * 100));
           const rightPct = Math.max(leftPct + 3, Math.min(100, axisShare(item.end + 1, roadmap) * 100));
           const widthPct = Math.max(3, rightPct - leftPct);
           const barColor = item.status === "done" ? theme.colors.statusSuccess : item.status === "blocked" || item.status === "at-risk" ? theme.colors.statusWarning : theme.colors.accent;
-          return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { gap: 4 }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", gap: 8 }, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, fontWeight: "500" }, children: item.title }),
-              /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: [
+          return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { gap: 4 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", gap: 8 }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, fontWeight: "500" }, children: item.title }),
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5 }, children: [
                 formatRange(item.start, item.end, today),
                 " \xB7 ",
                 ROADMAP_STATUS_LABEL[item.status]
               ] })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(View, { style: { height: 8, borderRadius: 4, backgroundColor: theme.colors.surface1 }, children: /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(View, { style: { height: 8, borderRadius: 4, backgroundColor: theme.colors.surface1 }, children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
               View,
               {
                 style: {
@@ -22227,11 +22440,11 @@ function Roadmap({ props }) {
 }
 function Status({ props }) {
   const { theme } = useUiRuntime();
-  const today = (0, import_react21.useMemo)(() => localDay(/* @__PURE__ */ new Date()), []);
+  const today = (0, import_react22.useMemo)(() => localDay(/* @__PURE__ */ new Date()), []);
   const parsed = readStatus(props.items, today);
-  if (!parsed.ok) return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(ErrorLine, { message: parsed.error });
+  if (!parsed.ok) return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(ErrorLine, { message: parsed.error });
   const report = parsed.value;
-  return /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
     View,
     {
       style: {
@@ -22242,7 +22455,7 @@ function Status({ props }) {
       },
       children: report.items.map((item, idx) => {
         const color = item.status === "on-track" || item.status === "done" ? theme.colors.statusSuccess : item.status === "at-risk" ? theme.colors.statusWarning : item.status === "off-track" || item.status === "blocked" ? theme.colors.statusDanger : theme.colors.foregroundMuted;
-        return /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(
+        return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
           View,
           {
             style: {
@@ -22253,14 +22466,14 @@ function Status({ props }) {
               gap: 3
             },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }, children: item.name }),
-                /* @__PURE__ */ (0, import_jsx_runtime15.jsxs)(Text, { style: { color, fontSize: 11.5, fontWeight: "600" }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 13, fontWeight: "600" }, children: item.name }),
+                /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(Text, { style: { color, fontSize: 11.5, fontWeight: "600" }, children: [
                   item.status ? HEALTH_LABEL[item.status] : item.given ?? "Unknown",
                   item.progress !== null ? ` (${Math.round(item.progress)}%)` : ""
                 ] })
               ] }),
-              item.note || item.owner || item.due !== null ? /* @__PURE__ */ (0, import_jsx_runtime15.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: [
+              item.note || item.owner || item.due !== null ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: [
                 item.owner,
                 item.due !== null ? `Due ${formatDay(item.due, today)}` : null,
                 item.note
@@ -22283,6 +22496,7 @@ var RENDERERS = {
   Tabs,
   Details,
   Divider,
+  When,
   Text: Text2,
   Callout,
   Draft,
@@ -22329,6 +22543,7 @@ var RENDERERS = {
   Entity,
   Sources,
   Hotspots,
+  Visual,
   Walkthrough,
   List: List2,
   Calendar: Calendar2,
@@ -22368,7 +22583,7 @@ var RENDERERS = {
 registerRenderers(RENDERERS, ButtonGroup);
 
 // client/reply-queue.ts
-var import_react22 = require("react");
+var import_react23 = require("react");
 var EMPTY = [];
 var queues = /* @__PURE__ */ new Map();
 var listeners = /* @__PURE__ */ new Set();
@@ -22418,7 +22633,7 @@ function subscribeQueues(listener) {
   return () => listeners.delete(listener);
 }
 function useReplyQueue(agentId) {
-  return (0, import_react22.useSyncExternalStore)(
+  return (0, import_react23.useSyncExternalStore)(
     subscribeQueues,
     () => agentId === null ? EMPTY : queueOf(agentId),
     () => EMPTY
@@ -22426,7 +22641,7 @@ function useReplyQueue(agentId) {
 }
 
 // client/live-ui.tsx
-var import_jsx_runtime16 = require("react/jsx-runtime");
+var import_jsx_runtime17 = require("react/jsx-runtime");
 var CRISP_TEXT = {
   WebkitFontSmoothing: "antialiased",
   MozOsxFontSmoothing: "grayscale",
@@ -22465,9 +22680,9 @@ function LiveUi({
   footerLabel
 }) {
   const toast = useToast();
-  const initial = (0, import_react23.useMemo)(() => initialState(program, data), [program, data]);
-  const [changed, setChanged] = (0, import_react23.useState)(() => readStoredValues(stateKey));
-  const state = (0, import_react23.useMemo)(
+  const initial = (0, import_react24.useMemo)(() => initialState(program, data), [program, data]);
+  const [changed, setChanged] = (0, import_react24.useState)(() => readStoredValues(stateKey));
+  const state = (0, import_react24.useMemo)(
     () => Object.fromEntries(
       Object.entries(initial).map(([name2, value]) => [
         name2,
@@ -22476,20 +22691,20 @@ function LiveUi({
     ),
     [initial, changed]
   );
-  (0, import_react23.useEffect)(() => {
+  (0, import_react24.useEffect)(() => {
     if (Object.keys(changed).length === 0) return;
     writeStorage(stateKey, JSON.stringify(changed));
   }, [stateKey, changed]);
   const answerKey = `${stateKey}:answer`;
-  const [answer2, setAnswer] = (0, import_react23.useState)(() => readStorage(answerKey) || null);
-  const storeAnswer = (0, import_react23.useCallback)(
+  const [answer2, setAnswer] = (0, import_react24.useState)(() => readStorage(answerKey) || null);
+  const storeAnswer = (0, import_react24.useCallback)(
     (next) => {
       setAnswer(next);
       writeStorage(answerKey, next ?? "");
     },
     [answerKey]
   );
-  const setValue = (0, import_react23.useCallback)(
+  const setValue = (0, import_react24.useCallback)(
     (name2, value) => {
       if (Object.hasOwn(initial, name2)) {
         setChanged((prev) => ({ ...prev, [name2]: value }));
@@ -22500,11 +22715,11 @@ function LiveUi({
   const queueAgent = queueAgentId ?? agentId ?? "local";
   const queue = useReplyQueue(queueAgent);
   const queuePrefix = blockKey ?? stateKey;
-  const setQueued2 = (0, import_react23.useCallback)(
+  const setQueued2 = (0, import_react24.useCallback)(
     (id, text4) => setQueued(queueAgent, `${queuePrefix}:${id}`, text4),
     [queueAgent, queuePrefix]
   );
-  const runAction = (0, import_react23.useCallback)(
+  const runAction = (0, import_react24.useCallback)(
     async (action) => {
       switch (action.type) {
         case "set":
@@ -22536,7 +22751,7 @@ function LiveUi({
     },
     [answer2, storeAnswer, queueAgent, queuePrefix, send, setQueued2, setValue, toast]
   );
-  const runtime = (0, import_react23.useMemo)(
+  const runtime = (0, import_react24.useMemo)(
     () => ({
       setValue,
       openFile,
@@ -22585,18 +22800,18 @@ function LiveUi({
       toast
     ]
   );
-  const { roots, diagnostics } = (0, import_react23.useMemo)(
+  const { roots, diagnostics } = (0, import_react24.useMemo)(
     () => evaluate(program, state, data),
     [program, state, data]
   );
-  const allDiagnostics = (0, import_react23.useMemo)(
+  const allDiagnostics = (0, import_react24.useMemo)(
     () => [...compileDiagnostics, ...diagnostics],
     [compileDiagnostics, diagnostics]
   );
-  const files = (0, import_react23.useMemo)(() => collectLoads(program), [program]);
-  return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(UiRuntimeContext.Provider, { value: runtime, children: /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { gap: 6, marginVertical: 4, ...CRISP_TEXT }, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(View, { style: { gap: compact ? 8 : 10 }, children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(RenderNodes, { nodes: roots, isolate: true }) }),
-    /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+  const files = (0, import_react24.useMemo)(() => collectLoads(program), [program]);
+  return /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(UiRuntimeContext.Provider, { value: runtime, children: /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(View, { style: { gap: 6, marginVertical: 4, ...CRISP_TEXT }, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(View, { style: { gap: compact ? 8 : 10 }, children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(RenderNodes, { nodes: roots, isolate: true }) }),
+    /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
       SourceFooter,
       {
         source,
@@ -22615,25 +22830,25 @@ function SourceFooter({
   theme,
   label: label5
 }) {
-  const [open, setOpen] = (0, import_react23.useState)(false);
+  const [open, setOpen] = (0, import_react24.useState)(false);
   const toast = useToast();
-  return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { gap: 4 }, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
-      label5 ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11, fontFamily: "monospace" }, children: label5 }) : /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(View, {}),
-      /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { flexDirection: "row", alignItems: "center", gap: 10 }, children: [
-        diagnostics.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(Text, { style: { color: theme.colors.statusWarning, fontSize: 11 }, children: [
+  return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(View, { style: { gap: 4 }, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
+      label5 ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11, fontFamily: "monospace" }, children: label5 }) : /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(View, {}),
+      /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(View, { style: { flexDirection: "row", alignItems: "center", gap: 10 }, children: [
+        diagnostics.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(Text, { style: { color: theme.colors.statusWarning, fontSize: 11 }, children: [
           diagnostics.length,
           " warning",
           diagnostics.length === 1 ? "" : "s"
         ] }) : null,
-        /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
+        /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
           Pressable,
           {
             onPress: () => setOpen((o) => !o),
             style: { flexDirection: "row", alignItems: "center", gap: 4 },
             children: [
-              /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Icon2, { name: "Code", size: 11, color: theme.colors.foregroundMuted }),
-              /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11 }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Icon2, { name: "Code", size: 11, color: theme.colors.foregroundMuted }),
+              /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11 }, children: [
                 open ? "Hide source" : "Source",
                 fileCount > 0 ? ` (${fileCount} file${fileCount === 1 ? "" : "s"})` : ""
               ] })
@@ -22642,7 +22857,7 @@ function SourceFooter({
         )
       ] })
     ] }),
-    open ? /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
+    open ? /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
       View,
       {
         style: {
@@ -22654,9 +22869,9 @@ function SourceFooter({
           gap: 8
         },
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11 }, children: "Spec source" }),
-            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11 }, children: "Spec source" }),
+            /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
               Pressable,
               {
                 onPress: () => {
@@ -22665,11 +22880,11 @@ function SourceFooter({
                     () => toast.error("Could not copy")
                   );
                 },
-                children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Icon2, { name: "Copy", size: 12, color: theme.colors.foregroundMuted })
+                children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Icon2, { name: "Copy", size: 12, color: theme.colors.foregroundMuted })
               }
             )
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
             Text,
             {
               selectable: true,
@@ -22677,7 +22892,7 @@ function SourceFooter({
               children: source
             }
           ),
-          diagnostics.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(View, { style: { gap: 2 }, children: diagnostics.map((d, i) => /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
+          diagnostics.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(View, { style: { gap: 2 }, children: diagnostics.map((d, i) => /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
             Text,
             {
               style: {
@@ -22707,11 +22922,11 @@ function AppBlockView({
   complete,
   theme
 }) {
-  const containerRef = (0, import_react23.useRef)(null);
-  const [height, setHeight] = (0, import_react23.useState)(180);
-  const [error, setError] = (0, import_react23.useState)(null);
+  const containerRef = (0, import_react24.useRef)(null);
+  const [height, setHeight] = (0, import_react24.useState)(180);
+  const [error, setError] = (0, import_react24.useState)(null);
   const webSupported = canRenderWebIframe();
-  (0, import_react23.useEffect)(() => {
+  (0, import_react24.useEffect)(() => {
     if (!complete || !webSupported || !containerRef.current) return;
     setError(null);
     return mountSandboxedAppIframe(containerRef.current, {
@@ -22723,7 +22938,7 @@ function AppBlockView({
     });
   }, [complete, html, theme, webSupported]);
   if (!complete) {
-    return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+    return /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
       View,
       {
         style: {
@@ -22733,12 +22948,12 @@ function AppBlockView({
           backgroundColor: theme.colors.surface1,
           padding: 16
         },
-        children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12.5 }, children: "Building app\u2026" })
+        children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12.5 }, children: "Building app\u2026" })
       }
     );
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { gap: 6, marginVertical: 4 }, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(View, { style: { gap: 6, marginVertical: 4 }, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
       View,
       {
         style: {
@@ -22750,9 +22965,9 @@ function AppBlockView({
           gap: 6
         },
         children: [
-          webSupported ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(View, { ref: containerRef, style: { width: "100%", minHeight: height } }) : /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { gap: 6 }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: "Interactive HTML app (open on desktop or web to run):" }),
-            /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+          webSupported ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(View, { ref: containerRef, style: { width: "100%", minHeight: height } }) : /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(View, { style: { gap: 6 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: "Interactive HTML app (open on desktop or web to run):" }),
+            /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
               Text,
               {
                 selectable: true,
@@ -22761,11 +22976,11 @@ function AppBlockView({
               }
             )
           ] }),
-          error ? /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.statusDanger, fontSize: 11.5 }, children: error }) : null
+          error ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Text, { style: { color: theme.colors.statusDanger, fontSize: 11.5 }, children: error }) : null
         ]
       }
     ),
-    /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(SourceFooter, { source: html, diagnostics: [], fileCount: 0, theme })
+    /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(SourceFooter, { source: html, diagnostics: [], fileCount: 0, theme })
   ] });
 }
 function SpecBlockView({
@@ -22782,8 +22997,8 @@ function SpecBlockView({
   footerLabel,
   queueAgentId
 }) {
-  const result = (0, import_react23.useMemo)(() => compileStreaming(code), [code]);
-  const lastGood = (0, import_react23.useRef)(result.program === null ? null : result);
+  const result = (0, import_react24.useMemo)(() => compileStreaming(code), [code]);
+  const lastGood = (0, import_react24.useRef)(result.program === null ? null : result);
   if (result.program !== null) lastGood.current = result;
   const shown = lastGood.current;
   const data = useLoadedData(scope, shown?.program ?? null);
@@ -22792,7 +23007,7 @@ function SpecBlockView({
   const loadAudio = useAudioLoader(scope);
   if (!shown?.program) {
     if (!complete) {
-      return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+      return /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
         View,
         {
           style: {
@@ -22802,11 +23017,11 @@ function SpecBlockView({
             backgroundColor: theme.colors.surface1,
             padding: 16
           },
-          children: /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12.5 }, children: "Building UI\u2026" })
+          children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12.5 }, children: "Building UI\u2026" })
         }
       );
     }
-    return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
+    return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
       View,
       {
         style: {
@@ -22818,8 +23033,8 @@ function SpecBlockView({
           gap: 6
         },
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(Text, { style: { color: theme.colors.statusDanger, fontSize: 12.5, fontWeight: "600" }, children: "This UI couldn't be rendered" }),
-          result.diagnostics.map((d, idx) => /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
+          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Text, { style: { color: theme.colors.statusDanger, fontSize: 12.5, fontWeight: "600" }, children: "This UI couldn't be rendered" }),
+          result.diagnostics.map((d, idx) => /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
             Text,
             {
               style: { color: theme.colors.foregroundMuted, fontFamily: "monospace", fontSize: 11.5 },
@@ -22835,13 +23050,13 @@ function SpecBlockView({
             },
             idx
           )),
-          /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(SourceFooter, { source: code, diagnostics: result.diagnostics, fileCount: 0, theme })
+          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(SourceFooter, { source: code, diagnostics: result.diagnostics, fileCount: 0, theme })
         ]
       }
     );
   }
   const agentId = scope === "gallery" ? null : scope.agentId;
-  return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
     LiveUi,
     {
       program: shown.program,
@@ -22867,7 +23082,7 @@ function SpecBlockView({
 }
 
 // client/gallery.tsx
-var import_react24 = require("react");
+var import_react25 = require("react");
 
 // shared/logic/gallery-search.ts
 var GALLERY_GROUPS = [
@@ -22907,7 +23122,7 @@ function searchComponents(query, variants = /* @__PURE__ */ new Map()) {
 }
 
 // client/gallery.tsx
-var import_jsx_runtime17 = require("react/jsx-runtime");
+var import_jsx_runtime18 = require("react/jsx-runtime");
 var COMPONENT_COUNT = Object.keys(COMPONENTS).length;
 var SPEC_CACHE = /* @__PURE__ */ new Map();
 var SPEC_CACHE_LIMIT = 256;
@@ -22955,7 +23170,7 @@ function componentOfFile(file) {
   return isComponent(prefix) ? prefix : null;
 }
 function GalleryScreen(props) {
-  return /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
     GalleryBody,
     {
       theme: props.theme,
@@ -22974,15 +23189,15 @@ function GalleryBody({
   initialComponent
 }) {
   const listGallery = useRpc(galleryListRpc);
-  const [files, setFiles] = (0, import_react24.useState)([]);
-  const [activeGroup, setActiveGroup] = (0, import_react24.useState)("Layout");
-  const [selectedComponent, setSelectedComponent] = (0, import_react24.useState)(
+  const [files, setFiles] = (0, import_react25.useState)([]);
+  const [activeGroup, setActiveGroup] = (0, import_react25.useState)("Layout");
+  const [selectedComponent, setSelectedComponent] = (0, import_react25.useState)(
     initialComponent && isComponent(initialComponent) ? initialComponent : null
   );
-  const [query, setQuery] = (0, import_react24.useState)("");
-  const [mode, setMode] = (0, import_react24.useState)("browse");
-  const [playgroundCode, setPlaygroundCode] = (0, import_react24.useState)(PLAYGROUND_SPEC);
-  (0, import_react24.useEffect)(() => {
+  const [query, setQuery] = (0, import_react25.useState)("");
+  const [mode, setMode] = (0, import_react25.useState)("browse");
+  const [playgroundCode, setPlaygroundCode] = (0, import_react25.useState)(PLAYGROUND_SPEC);
+  (0, import_react25.useEffect)(() => {
     let live = true;
     void listGallery({}).then((res) => {
       if (live) setFiles(res.names);
@@ -22991,7 +23206,7 @@ function GalleryBody({
       live = false;
     };
   }, [listGallery]);
-  const byComponent = (0, import_react24.useMemo)(() => {
+  const byComponent = (0, import_react25.useMemo)(() => {
     const map = /* @__PURE__ */ new Map();
     for (const f of files) {
       const comp = componentOfFile(f);
@@ -23000,23 +23215,23 @@ function GalleryBody({
     }
     return map;
   }, [files]);
-  const searchResults = (0, import_react24.useMemo)(() => {
+  const searchResults = (0, import_react25.useMemo)(() => {
     if (!query.trim()) return null;
     return searchComponents(query, byComponent).map((m) => m.name);
   }, [byComponent, query]);
-  const visibleComponents = (0, import_react24.useMemo)(() => {
+  const visibleComponents = (0, import_react25.useMemo)(() => {
     if (selectedComponent) return [selectedComponent];
     if (searchResults) return searchResults;
     return componentsIn(activeGroup);
   }, [activeGroup, searchResults, selectedComponent]);
   const toast = useToast();
-  const sendPreview = (0, import_react24.useCallback)(
+  const sendPreview = (0, import_react25.useCallback)(
     async (msg) => {
       toast.show(`\u9884\u89C8\u6A21\u5F0F\uFF0C\u5C06\u53D1\u9001\uFF1A${msg}`, { variant: "info" });
     },
     [toast]
   );
-  return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
+  return /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(
     ScrollView,
     {
       style: { flex: 1, backgroundColor: theme.colors.surface0 },
@@ -23028,19 +23243,19 @@ function GalleryBody({
         alignSelf: "center"
       },
       children: [
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12 }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(View, { style: { gap: 2, flex: 1 }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: compact ? 18 : 22, fontWeight: "700" }, children: "\u4EA4\u4E92\u5F0F UI \u7EC4\u4EF6\u753B\u5ECA" }),
-            /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12.5 }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 12 }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(View, { style: { gap: 2, flex: 1 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: compact ? 18 : 22, fontWeight: "700" }, children: "\u4EA4\u4E92\u5F0F UI \u7EC4\u4EF6\u753B\u5ECA" }),
+            /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12.5 }, children: [
               COMPONENT_COUNT,
               " \u4E2A\u7EC4\u4EF6 \xB7 10 \u4E2A\u5206\u7EC4 \xB7 ",
               files.length,
               " \u4E2A\u5B9E\u65F6\u793A\u4F8B"
             ] })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(View, { style: { flexDirection: "row", gap: 6 }, children: ["browse", "playground"].map((tab) => {
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(View, { style: { flexDirection: "row", gap: 6 }, children: ["browse", "playground"].map((tab) => {
             const active = mode === tab;
-            return /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+            return /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
               Pressable,
               {
                 onPress: () => setMode(tab),
@@ -23050,7 +23265,7 @@ function GalleryBody({
                   borderRadius: 8,
                   backgroundColor: active ? theme.colors.accent : theme.colors.surface1
                 },
-                children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+                children: /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
                   Text,
                   {
                     style: {
@@ -23066,9 +23281,9 @@ function GalleryBody({
             );
           }) })
         ] }),
-        mode === "playground" ? /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(View, { style: { gap: 12 }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12.5 }, children: "\u7F16\u8F91\u4E0B\u65B9 ```ui \u58F0\u660E\u4EE3\u7801\uFF0C\u5B9E\u65F6\u9884\u89C8\u4EA4\u4E92\u6548\u679C\uFF1A" }),
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+        mode === "playground" ? /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(View, { style: { gap: 12 }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12.5 }, children: "\u7F16\u8F91\u4E0B\u65B9 ```ui \u58F0\u660E\u4EE3\u7801\uFF0C\u5B9E\u65F6\u9884\u89C8\u4EA4\u4E92\u6548\u679C\uFF1A" }),
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
             TextInput,
             {
               multiline: true,
@@ -23088,7 +23303,7 @@ function GalleryBody({
               }
             }
           ),
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
             SpecBlockView,
             {
               code: playgroundCode,
@@ -23103,9 +23318,9 @@ function GalleryBody({
               platform
             }
           )
-        ] }) : /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(import_jsx_runtime17.Fragment, { children: [
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(View, { style: { gap: 10 }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+        ] }) : /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(import_jsx_runtime18.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(View, { style: { gap: 10 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
               TextInput,
               {
                 value: query,
@@ -23127,9 +23342,9 @@ function GalleryBody({
                 }
               }
             ),
-            /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(ScrollView, { horizontal: true, showsHorizontalScrollIndicator: false, children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(View, { style: { flexDirection: "row", gap: 6 }, children: GALLERY_GROUPS.map((group) => {
+            /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(ScrollView, { horizontal: true, showsHorizontalScrollIndicator: false, children: /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(View, { style: { flexDirection: "row", gap: 6 }, children: GALLERY_GROUPS.map((group) => {
               const active = !selectedComponent && !query.trim() && activeGroup === group;
-              return /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+              return /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
                 Pressable,
                 {
                   onPress: () => {
@@ -23145,7 +23360,7 @@ function GalleryBody({
                     borderWidth: StyleSheet.hairlineWidth,
                     borderColor: active ? theme.colors.foregroundMuted : theme.colors.border
                   },
-                  children: /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
+                  children: /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(
                     Text,
                     {
                       style: {
@@ -23165,9 +23380,9 @@ function GalleryBody({
                 group
               );
             }) }) }),
-            /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(View, { style: { flexDirection: "row", flexWrap: "wrap", gap: 6 }, children: componentsIn(activeGroup).map((comp) => {
+            /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(View, { style: { flexDirection: "row", flexWrap: "wrap", gap: 6 }, children: componentsIn(activeGroup).map((comp) => {
               const active = selectedComponent === comp;
-              return /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+              return /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
                 Pressable,
                 {
                   onPress: () => setSelectedComponent(active ? null : comp),
@@ -23179,7 +23394,7 @@ function GalleryBody({
                     borderWidth: StyleSheet.hairlineWidth,
                     borderColor: active ? theme.colors.foregroundMuted : theme.colors.border
                   },
-                  children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+                  children: /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
                     Text,
                     {
                       style: {
@@ -23195,7 +23410,7 @@ function GalleryBody({
               );
             }) })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(View, { style: { gap: 20 }, children: visibleComponents.map((comp) => /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(View, { style: { gap: 20 }, children: visibleComponents.map((comp) => /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
             GalleryComponentSection,
             {
               name: comp,
@@ -23222,13 +23437,13 @@ function GalleryComponentSection({
   playAudio,
   send
 }) {
-  const [expandedAll, setExpandedAll] = (0, import_react24.useState)(false);
+  const [expandedAll, setExpandedAll] = (0, import_react25.useState)(false);
   const shownFiles = expandedAll ? files : files.slice(0, 1);
-  return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(View, { style: { gap: 8 }, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", gap: 8 }, children: [
-      /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(View, { style: { flex: 1, gap: 2 }, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 15, fontWeight: "700" }, children: name2 }),
-        /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(View, { style: { gap: 8 }, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", gap: 8 }, children: [
+      /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(View, { style: { flex: 1, gap: 2 }, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 15, fontWeight: "700" }, children: name2 }),
+        /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
           Text,
           {
             selectable: true,
@@ -23237,9 +23452,9 @@ function GalleryComponentSection({
           }
         )
       ] }),
-      files.length > 1 ? /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Pressable, { onPress: () => setExpandedAll((e) => !e), children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Text, { style: { color: theme.colors.accent, fontSize: 12 }, children: expandedAll ? "\u4EC5\u770B\u4E3B\u793A\u4F8B" : `\u67E5\u770B\u5168\u90E8 ${files.length} \u4E2A\u793A\u4F8B` }) }) : null
+      files.length > 1 ? /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Pressable, { onPress: () => setExpandedAll((e) => !e), children: /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Text, { style: { color: theme.colors.accent, fontSize: 12 }, children: expandedAll ? "\u4EC5\u770B\u4E3B\u793A\u4F8B" : `\u67E5\u770B\u5168\u90E8 ${files.length} \u4E2A\u793A\u4F8B` }) }) : null
     ] }),
-    shownFiles.map((file) => /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+    shownFiles.map((file) => /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
       GalleryExampleCard,
       {
         file,
@@ -23262,10 +23477,10 @@ function GalleryExampleCard({
   send
 }) {
   const getSpec = useRpc(galleryGetRpc);
-  const [source, setSource] = (0, import_react24.useState)(() => SPEC_CACHE.get(file) ?? null);
-  const [error, setError] = (0, import_react24.useState)(null);
-  const [retryKey, setRetryKey] = (0, import_react24.useState)(0);
-  (0, import_react24.useEffect)(() => {
+  const [source, setSource] = (0, import_react25.useState)(() => SPEC_CACHE.get(file) ?? null);
+  const [error, setError] = (0, import_react25.useState)(null);
+  const [retryKey, setRetryKey] = (0, import_react25.useState)(0);
+  (0, import_react25.useEffect)(() => {
     const cached = SPEC_CACHE.get(file);
     if (cached !== void 0) {
       setSource(cached);
@@ -23291,7 +23506,7 @@ function GalleryExampleCard({
     };
   }, [file, getSpec, retryKey]);
   if (error !== null) {
-    return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
+    return /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(
       View,
       {
         style: {
@@ -23303,16 +23518,16 @@ function GalleryExampleCard({
           gap: 8
         },
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, fontWeight: "600" }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(Text, { style: { color: theme.colors.foreground, fontSize: 12.5, fontWeight: "600" }, children: [
             "\u793A\u4F8B ",
             file,
             " \u52A0\u8F7D\u5931\u8D25"
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(Text, { selectable: true, style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(Text, { selectable: true, style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: [
             "\u539F\u56E0\uFF1A",
             error
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+          /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
             Pressable,
             {
               onPress: () => setRetryKey((key) => key + 1),
@@ -23323,7 +23538,7 @@ function GalleryExampleCard({
                 borderRadius: 6,
                 backgroundColor: theme.colors.accent
               },
-              children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(Text, { style: { color: theme.colors.accentForeground, fontSize: 12, fontWeight: "600" }, children: "\u91CD\u8BD5" })
+              children: /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Text, { style: { color: theme.colors.accentForeground, fontSize: 12, fontWeight: "600" }, children: "\u91CD\u8BD5" })
             }
           )
         ]
@@ -23331,7 +23546,7 @@ function GalleryExampleCard({
     );
   }
   if (source === null) {
-    return /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+    return /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
       View,
       {
         style: {
@@ -23341,7 +23556,7 @@ function GalleryExampleCard({
           borderWidth: StyleSheet.hairlineWidth,
           borderColor: theme.colors.border
         },
-        children: /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: [
+        children: /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: [
           "\u6B63\u5728\u52A0\u8F7D ",
           file,
           "\u2026"
@@ -23349,7 +23564,7 @@ function GalleryExampleCard({
       }
     );
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
     SpecBlockView,
     {
       code: source,
@@ -23368,8 +23583,8 @@ function GalleryExampleCard({
 }
 
 // client/settings.tsx
-var import_react25 = __toESM(require("react"), 1);
-var import_jsx_runtime18 = require("react/jsx-runtime");
+var import_react26 = __toESM(require("react"), 1);
+var import_jsx_runtime19 = require("react/jsx-runtime");
 var COMPONENT_COUNT2 = Object.keys(COMPONENTS).length;
 var HINT_INSTRUCTIONS = "\u521B\u5EFA\u65B0\u4F1A\u8BDD\u65F6\uFF0C\u81EA\u52A8\u5C06\u5305\u542B " + COMPONENT_COUNT2 + " \u4E2A\u7EC4\u4EF6\u7684 ```ui \u4E0E ```app \u8BED\u6CD5\u53C2\u8003\u9644\u52A0\u5230\u7CFB\u7EDF\u63D0\u793A\u8BCD\u4E2D\u3002";
 var HINT_REPAIR = "\u5F53\u56DE\u590D\u4E2D\u7684 ```ui \u4EE3\u7801\u5757\u6E32\u67D3\u62A5\u9519\u65F6\uFF0C\u81EA\u52A8\u5411\u667A\u80FD\u4F53\u8FFD\u53D1\u4E00\u6B21\u4FEE\u590D\u8BF7\u6C42\u3002\u8BE5\u8FFD\u53D1\u4F1A\u89E6\u53D1\u65B0\u4E00\u8F6E\u56DE\u590D\uFF0C\u7ED3\u675F\u540E\u4F1A\u8BDD\u5C06\u91CD\u65B0\u6807\u8BB0\u4E3A\u672A\u8BFB\u3002";
@@ -23379,12 +23594,12 @@ var HINT_FOLDERS = "\u9664\u5DE5\u4F5C\u533A\u3001\u4F1A\u8BDD\u4E34\u65F6\u76EE
 function GenUiSettingsScreen({ theme }) {
   const settings = useSettings(genuiSettings);
   const toast = useToast();
-  const [folders, setFolders] = import_react25.default.useState(null);
+  const [folders, setFolders] = import_react26.default.useState(null);
   if (settings.status === "loading") {
-    return /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(View, { style: { padding: 16 }, children: /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 13 }, children: "\u6B63\u5728\u52A0\u8F7D\u914D\u7F6E\u2026" }) });
+    return /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(View, { style: { padding: 16 }, children: /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 13 }, children: "\u6B63\u5728\u52A0\u8F7D\u914D\u7F6E\u2026" }) });
   }
   if (settings.status !== "ready") {
-    return /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(View, { style: { padding: 16 }, children: /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(Text, { style: { color: theme.colors.statusDanger, fontSize: 13 }, children: settings.error }) });
+    return /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(View, { style: { padding: 16 }, children: /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(Text, { style: { color: theme.colors.statusDanger, fontSize: 13 }, children: settings.error }) });
   }
   const { values, revision, save } = settings;
   const persist = (next) => {
@@ -23393,9 +23608,9 @@ function GenUiSettingsScreen({ theme }) {
       (cause) => toast.error(cause instanceof Error ? cause.message : String(cause))
     );
   };
-  return /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(View, { style: { gap: 16 }, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(SettingsSection, { title: "\u667A\u80FD\u4F53\u6307\u4EE4", children: /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(SettingsCard, { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
+  return /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)(View, { style: { gap: 16 }, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(SettingsSection, { title: "\u667A\u80FD\u4F53\u6307\u4EE4", children: /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)(SettingsCard, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
         SettingsSwitch,
         {
           label: "\u81EA\u52A8\u4E3A\u65B0\u4F1A\u8BDD\u6CE8\u5165\u4EA4\u4E92\u5F0F UI \u89C4\u8303",
@@ -23406,7 +23621,7 @@ function GenUiSettingsScreen({ theme }) {
           }
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
         SettingsSwitch,
         {
           label: "\u6E32\u67D3\u5931\u8D25\u65F6\u81EA\u52A8\u8BF7\u6C42\u667A\u80FD\u4F53\u4FEE\u590D",
@@ -23418,7 +23633,7 @@ function GenUiSettingsScreen({ theme }) {
         }
       )
     ] }) }),
-    /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(SettingsSection, { title: "\u4FA7\u8FB9\u680F", children: /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(SettingsCard, { children: /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(SettingsSection, { title: "\u4FA7\u8FB9\u680F", children: /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(SettingsCard, { children: /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
       SettingsSwitch,
       {
         label: "\u5728\u4FA7\u8FB9\u680F\u663E\u793A Gen-UI \u7EC4\u4EF6\u753B\u5ECA\u5165\u53E3",
@@ -23429,7 +23644,7 @@ function GenUiSettingsScreen({ theme }) {
         }
       }
     ) }) }),
-    /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(SettingsSection, { title: "\u7F51\u7EDC\u4E0E\u5728\u7EBF\u68C0\u7D22", children: /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(SettingsCard, { children: /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(SettingsSection, { title: "\u7F51\u7EDC\u4E0E\u5728\u7EBF\u68C0\u7D22", children: /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(SettingsCard, { children: /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
       SettingsSwitch,
       {
         label: "\u5141\u8BB8\u8054\u7F51\u68C0\u7D22\u4E0E\u5730\u56FE\u74E6\u7247",
@@ -23440,8 +23655,8 @@ function GenUiSettingsScreen({ theme }) {
         }
       }
     ) }) }),
-    /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(SettingsSection, { title: "\u672C\u5730\u6587\u4EF6\u8BFB\u53D6", children: /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(SettingsCard, { children: [
-      /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
+    /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(SettingsSection, { title: "\u672C\u5730\u6587\u4EF6\u8BFB\u53D6", children: /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)(SettingsCard, { children: [
+      /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
         SettingsInput,
         {
           label: "\u989D\u5916\u53EF\u8BFB\u76EE\u5F55",
@@ -23451,7 +23666,7 @@ function GenUiSettingsScreen({ theme }) {
           onChangeText: setFolders
         }
       ),
-      /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
+      /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
         SettingsAction,
         {
           label: "\u5E94\u7528\u76EE\u5F55\u914D\u7F6E\u53D8\u66F4",
@@ -23499,7 +23714,7 @@ function fileAddressFor(sessionId, cwd, filePath2) {
 }
 
 // src/dsh/client.tsx
-var import_jsx_runtime19 = require("react/jsx-runtime");
+var import_jsx_runtime20 = require("react/jsx-runtime");
 var name = "@liuxing7954/dsh-plugin-genui";
 var inject = ["slots"];
 function hashPrefix(text4) {
@@ -23583,28 +23798,28 @@ function apply(ctx) {
   };
   function UiFenceLayer(props) {
     const theme = useDshTheme();
-    const fallbackId = (0, import_react26.useId)();
+    const fallbackId = (0, import_react27.useId)();
     const agentId = props.sessionId ?? "default";
     const metaKey2 = props.meta && typeof props.meta === "object" && "key" in props.meta ? String(props.meta.key) : void 0;
-    const stateKey = (0, import_react26.useMemo)(
+    const stateKey = (0, import_react27.useMemo)(
       () => `dsh.genui:${agentId}:${metaKey2 ?? fallbackId}:${hashPrefix(props.code.slice(0, 120))}`,
       [agentId, metaKey2, fallbackId]
     );
-    const send = (0, import_react26.useCallback)(
+    const send = (0, import_react27.useCallback)(
       async (text4) => {
         if (props.sendPrompt) await props.sendPrompt(text4);
         else await sendPromptToSession(agentId, text4);
       },
       [agentId, props.sendPrompt]
     );
-    const openFile = (0, import_react26.useCallback)(
+    const openFile = (0, import_react27.useCallback)(
       (filePath2, line) => {
         if (props.openWorkspaceFile) return props.openWorkspaceFile(filePath2, line);
         return openFileInSession(agentId, filePath2, line);
       },
       [agentId, props.openWorkspaceFile]
     );
-    return /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
+    return /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(
       SpecBlockView,
       {
         code: props.code,
@@ -23622,7 +23837,7 @@ function apply(ctx) {
   }
   function AppFenceLayer(props) {
     const theme = useDshTheme();
-    return /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(AppBlockView, { html: props.code, complete: !props.streaming, theme });
+    return /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(AppBlockView, { html: props.code, complete: !props.streaming, theme });
   }
   anyCtx.slots.inject("conversation.chat.markdown.fence", () => {
     const offUi = anyCtx.slots.register(
@@ -23654,14 +23869,14 @@ function apply(ctx) {
   function RenderUiToolView(props) {
     const theme = useDshTheme();
     const agentId = props.sessionId ?? "default";
-    const send = (0, import_react26.useCallback)(
+    const send = (0, import_react27.useCallback)(
       async (text4) => {
         if (props.sendPrompt) await props.sendPrompt(text4);
         else await sendPromptToSession(agentId, text4);
       },
       [agentId, props.sendPrompt]
     );
-    const openFile = (0, import_react26.useCallback)(
+    const openFile = (0, import_react27.useCallback)(
       (filePath2, line) => {
         if (props.openFile) {
           props.openFile(filePath2, line !== void 0 ? { line } : void 0);
@@ -23695,15 +23910,15 @@ function apply(ctx) {
       }
     }
     if (props.phase === "preparing" || props.phase === "start") {
-      return /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)(View, { style: { gap: 6, paddingVertical: 4, ...CRISP_TEXT2 }, children: [
-        answer2 ? /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 13.5, lineHeight: 20 }, children: answer2 }) : null,
-        /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: "\u6B63\u5728\u751F\u6210\u4EA4\u4E92\u5F0F UI\u2026" })
+      return /* @__PURE__ */ (0, import_jsx_runtime20.jsxs)(View, { style: { gap: 6, paddingVertical: 4, ...CRISP_TEXT2 }, children: [
+        answer2 ? /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 13.5, lineHeight: 20 }, children: answer2 }) : null,
+        /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12 }, children: "\u6B63\u5728\u751F\u6210\u4EA4\u4E92\u5F0F UI\u2026" })
       ] });
     }
     if (block.isError) {
       const textBlock = Array.isArray(block.content) ? block.content.find((c) => c?.type === "text" && typeof c.text === "string")?.text : void 0;
       const errText = typeof block.error?.message === "string" && block.error.message || textBlock || "\u4EA4\u4E92\u5F0F UI \u6821\u9A8C\u5931\u8D25\u3002";
-      return /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
+      return /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(
         View,
         {
           style: {
@@ -23715,13 +23930,13 @@ function apply(ctx) {
             backgroundColor: theme.colors.surface1,
             ...CRISP_TEXT2
           },
-          children: /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(Text, { style: { color: theme.colors.statusDanger, fontSize: 12 }, children: errText })
+          children: /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(Text, { style: { color: theme.colors.statusDanger, fontSize: 12 }, children: errText })
         }
       );
     }
-    return /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)(View, { style: { gap: 8 }, children: [
-      answer2 ? /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 14, lineHeight: 21 }, children: answer2 }) : null,
-      spec ? /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
+    return /* @__PURE__ */ (0, import_jsx_runtime20.jsxs)(View, { style: { gap: 8 }, children: [
+      answer2 ? /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 14, lineHeight: 21 }, children: answer2 }) : null,
+      spec ? /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(
         SpecBlockView,
         {
           code: spec,
@@ -23758,7 +23973,7 @@ function apply(ctx) {
     const theme = useDshTheme();
     const agentId = props.sessionId ?? "default";
     const rawText = props.node?.outcome?.text ?? "";
-    const demoPayload = (0, import_react26.useMemo)(() => {
+    const demoPayload = (0, import_react27.useMemo)(() => {
       if (!rawText) return null;
       try {
         const parsed = JSON.parse(rawText);
@@ -23772,14 +23987,14 @@ function apply(ctx) {
       }
       return null;
     }, [rawText]);
-    const send = (0, import_react26.useCallback)(
+    const send = (0, import_react27.useCallback)(
       async (text4) => {
         if (props.sendPrompt) await props.sendPrompt(text4);
         else await sendPromptToSession(agentId, text4);
       },
       [agentId, props.sendPrompt]
     );
-    const openFile = (0, import_react26.useCallback)(
+    const openFile = (0, import_react27.useCallback)(
       (filePath2, line) => {
         if (props.openWorkspaceFile) return props.openWorkspaceFile(filePath2, line);
         return openFileInSession(agentId, filePath2, line);
@@ -23787,9 +24002,9 @@ function apply(ctx) {
       [agentId, props.openWorkspaceFile]
     );
     if (!demoPayload) {
-      return rawText ? /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12.5 }, children: rawText }) : null;
+      return rawText ? /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12.5 }, children: rawText }) : null;
     }
-    return /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
+    return /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(
       SpecBlockView,
       {
         code: demoPayload.code,
@@ -23828,7 +24043,7 @@ function apply(ctx) {
     const agentId = props.sessionId ?? null;
     const queue = useReplyQueue(agentId);
     if (!agentId || queue.length === 0) return null;
-    return /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)(
+    return /* @__PURE__ */ (0, import_jsx_runtime20.jsxs)(
       View,
       {
         style: {
@@ -23842,14 +24057,14 @@ function apply(ctx) {
           gap: 8
         },
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)(View, { style: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5, fontWeight: "600" }, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime20.jsxs)(View, { style: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime20.jsxs)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 11.5, fontWeight: "600" }, children: [
               "\u5F85\u53D1\u9001\u56DE\u590D\u7247\u6BB5\uFF08",
               queue.length,
               "\uFF09"
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)(View, { style: { flexDirection: "row", alignItems: "center", gap: 6 }, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
+            /* @__PURE__ */ (0, import_jsx_runtime20.jsxs)(View, { style: { flexDirection: "row", alignItems: "center", gap: 6 }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(
                 Pressable,
                 {
                   accessibilityRole: "button",
@@ -23865,10 +24080,10 @@ function apply(ctx) {
                     borderRadius: 7,
                     backgroundColor: theme.colors.accent
                   },
-                  children: /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(Text, { style: { color: theme.colors.accentForeground, fontSize: 11.5, fontWeight: "600" }, children: "\u7ACB\u5373\u53D1\u9001" })
+                  children: /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(Text, { style: { color: theme.colors.accentForeground, fontSize: 11.5, fontWeight: "600" }, children: "\u7ACB\u5373\u53D1\u9001" })
                 }
               ),
-              /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
+              /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(
                 Pressable,
                 {
                   accessibilityRole: "button",
@@ -23881,12 +24096,12 @@ function apply(ctx) {
                     borderWidth: StyleSheet.hairlineWidth,
                     borderColor: theme.colors.border
                   },
-                  children: /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 11.5, fontWeight: "500" }, children: "\u6E05\u7A7A" })
+                  children: /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 11.5, fontWeight: "500" }, children: "\u6E05\u7A7A" })
                 }
               )
             ] })
           ] }),
-          queue.map((item) => /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)(
+          queue.map((item) => /* @__PURE__ */ (0, import_jsx_runtime20.jsxs)(
             View,
             {
               style: {
@@ -23900,14 +24115,14 @@ function apply(ctx) {
                 backgroundColor: theme.colors.surface2
               },
               children: [
-                /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12, flex: 1 }, numberOfLines: 2, children: item.text }),
-                /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
+                /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(Text, { style: { color: theme.colors.foreground, fontSize: 12, flex: 1 }, numberOfLines: 2, children: item.text }),
+                /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(
                   Pressable,
                   {
                     accessibilityRole: "button",
                     accessibilityLabel: "\u79FB\u9664",
                     onPress: () => setQueued(agentId, item.id, null),
-                    children: /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(Icon2, { name: "Trash2", size: 13, color: theme.colors.foregroundMuted })
+                    children: /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(Icon2, { name: "Trash2", size: 13, color: theme.colors.foregroundMuted })
                   }
                 )
               ]
@@ -23934,7 +24149,7 @@ function apply(ctx) {
     )
   );
   function GalleryPanelIcon({ size = 16 }) {
-    return /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)(
+    return /* @__PURE__ */ (0, import_jsx_runtime20.jsxs)(
       "svg",
       {
         width: size,
@@ -23947,17 +24162,17 @@ function apply(ctx) {
         strokeLinejoin: "round",
         "aria-hidden": "true",
         children: [
-          /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("rect", { x: "3", y: "3", width: "7", height: "7", rx: "1.5" }),
-          /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("rect", { x: "14", y: "3", width: "7", height: "7", rx: "1.5" }),
-          /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("rect", { x: "3", y: "14", width: "7", height: "7", rx: "1.5" }),
-          /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("rect", { x: "14", y: "14", width: "7", height: "7", rx: "1.5" })
+          /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("rect", { x: "3", y: "3", width: "7", height: "7", rx: "1.5" }),
+          /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("rect", { x: "14", y: "3", width: "7", height: "7", rx: "1.5" }),
+          /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("rect", { x: "3", y: "14", width: "7", height: "7", rx: "1.5" }),
+          /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("rect", { x: "14", y: "14", width: "7", height: "7", rx: "1.5" })
         ]
       }
     );
   }
   function GalleryMainPanel() {
     const theme = useDshTheme();
-    return /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
+    return /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(
       "div",
       {
         style: {
@@ -23967,7 +24182,7 @@ function apply(ctx) {
           backgroundColor: theme.colors.surface0,
           ...CRISP_TEXT2
         },
-        children: /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(
+        children: /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(
           GalleryScreen,
           {
             theme,
@@ -24030,9 +24245,9 @@ function apply(ctx) {
   function BundleConfigView(props) {
     const theme = useDshTheme();
     if (props.view === "summary") {
-      return /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12.5 }, children: "\u5728\u5BF9\u8BDD\u4E2D\u5185\u8054\u6E32\u67D3\u4EA4\u4E92\u5F0F\u56FE\u8868\u3001\u8868\u683C\u3001\u6D41\u7A0B\u56FE\u3001\u8BA1\u5212\u4E0E\u8868\u5355\uFF0C\u652F\u6301\u81EA\u52A8\u6307\u4EE4\u6CE8\u5165\u3001\u5931\u8D25\u81EA\u52A8\u4FEE\u590D\u4E0E\u8054\u7F51\u68C0\u7D22\u914D\u7F6E\u3002" });
+      return /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(Text, { style: { color: theme.colors.foregroundMuted, fontSize: 12.5 }, children: "\u5728\u5BF9\u8BDD\u4E2D\u5185\u8054\u6E32\u67D3\u4EA4\u4E92\u5F0F\u56FE\u8868\u3001\u8868\u683C\u3001\u6D41\u7A0B\u56FE\u3001\u8BA1\u5212\u4E0E\u8868\u5355\uFF0C\u652F\u6301\u81EA\u52A8\u6307\u4EE4\u6CE8\u5165\u3001\u5931\u8D25\u81EA\u52A8\u4FEE\u590D\u4E0E\u8054\u7F51\u68C0\u7D22\u914D\u7F6E\u3002" });
     }
-    return /* @__PURE__ */ (0, import_jsx_runtime19.jsx)("div", { style: { padding: 4, ...CRISP_TEXT2 }, children: /* @__PURE__ */ (0, import_jsx_runtime19.jsx)(GenUiSettingsScreen, { theme, layout: { compact: false, platform: "web" } }) });
+    return /* @__PURE__ */ (0, import_jsx_runtime20.jsx)("div", { style: { padding: 4, ...CRISP_TEXT2 }, children: /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(GenUiSettingsScreen, { theme, layout: { compact: false, platform: "web" } }) });
   }
   anyCtx.slots.inject(
     "plugins.bundle.config",

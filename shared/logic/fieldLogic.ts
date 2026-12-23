@@ -140,6 +140,19 @@ export function checklistOptions(options: Value | undefined): ChecklistOption[] 
   });
 }
 
+/**
+ * How many picks a Checklist needs before it counts as answered: `min: N`
+ * raises the floor, `required: true` means at least one. The need never
+ * exceeds the number of available options (an impossible spec must not lock a
+ * Form forever). Zero means optional.
+ */
+export function checklistNeed(props: Readonly<Record<string, unknown>>, optionCount: number): number {
+  const explicit = finiteNumber(props.min);
+  const fromMin = explicit === null ? 0 : Math.max(0, Math.ceil(explicit));
+  const fromRequired = props.required === true ? 1 : 0;
+  return Math.min(Math.max(fromMin, fromRequired), Math.max(0, optionCount));
+}
+
 /** How a list entry or option value reads on screen. */
 export function itemText(value: Value): string {
   if (value === null) return "None";

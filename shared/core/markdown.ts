@@ -1,6 +1,7 @@
 // A static markdown rendering of an evaluated UI for clients that cannot run
 // it (mobile app, notifications, CLI): readable on a phone, no HTML.
 import type { LoadedData } from "./data";
+import { checklistOptions } from "../logic/fieldLogic";
 import { acceptanceVerdict, cellsLine, checkLabel, isCellGap, isGap, needsPlaces, ownerContradiction, readAcceptance, type Check, type Evidence as AcceptanceEvidence } from "./acceptance";
 import { conditionDifferences, conditionsWarning, readCompare, type CompareImage } from "./compare";
 import { analyse, countsText, describeRegion, formatClock, formatWer, readTracks } from "./transcript";
@@ -433,6 +434,16 @@ function block(node: UiNode): string {
       return paragraphs(blocks(children(props.children), false));
     case "Divider":
       return "---";
+    case "When": {
+      const condition = props.condition;
+      const shown =
+        condition !== null &&
+        condition !== undefined &&
+        condition !== false &&
+        condition !== 0 &&
+        condition !== "";
+      return shown ? paragraphs(blocks(children(props.children), false)) : "";
+    }
     case "Text":
       return inline(props.text);
     case "Draft": {
@@ -619,7 +630,10 @@ function block(node: UiNode): string {
     case "Checklist": {
       const { label, value } = field(node);
       const picked = list(value);
-      const items = list(props.options).map((option) => `- [${picked.includes(option) ? "x" : " "}] ${inline(option)}`);
+      const items = (checklistOptions(props.options) ?? []).map((option) => {
+        const detail = option.detail === null ? "" : ` — ${inline(option.detail)}`;
+        return `- [${picked.includes(option.value) ? "x" : " "}] ${inline(option.label)}${detail}`;
+      });
       return [label === "" ? "" : `${label}:`, ...items].filter((line) => line !== "").join("\n");
     }
     case "ListEditor": {
@@ -767,6 +781,10 @@ function block(node: UiNode): string {
         return [`${marker}${link(title || domain, url)}${about === "" ? "" : ` — ${about}`}`];
       });
       return lines.length === 0 ? "" : ["Sources:", ...lines].join("\n");
+    }
+    case "Visual": {
+      const title = inline(props.title).trim();
+      return title === "" ? "[Visual: self-contained HTML]" : `[Visual: ${title}] self-contained HTML`;
     }
     case "Hotspots": {
       const src = inline(props.image).trim();

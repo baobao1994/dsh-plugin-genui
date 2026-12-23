@@ -69,9 +69,33 @@ port 自 `anh-chu/paseo-plugin-genui`）。
 - `dist/*` — 重新构建的产物
 - `docs/screenshots/` — DSH 真实界面截图示例与自测记录
 
-## 四、下一步可选
+## 四、第二轮：下一步可选已全部落地（2026-12-23）
 
-- 同回合围栏诊断回喂（借 `fence-feedback` 的思路，不借协议）。
-- Checklist 分组的“必填 / 最少选 N 项 / 提交进度”。
-- 把 DSH 的 `--dsw-alias-*` token 接进主题（当前仍是 Paseo 的绿色系配色）。
-- `when` 的条件 sugar；`visual` 式自包含 HTML 增强。
+- **同回合围栏诊断回喂** — 监听 DSH 在回合收尾前 `await` 的 `agent/turn-stopping` 边界：
+  对本次 assistant 文本跑同一份 `repairRequest`，失败就 `agent.steer(message)`，模型在
+  **同一回合**继续输出修正块；按 `session:turn:key` 去重、aborted / 子会话跳过；原
+  `turn/end` followup 保留为跨回合兜底（`src/dsh/server.ts`）。
+- **Checklist 必填 / 最少选 N 项 / 提交进度** — `Checklist` 新增 `min: N`、`required: true`，
+  行内 footer 显示 `need N more`；`formProgress(form)` 计算 `Answered X / Y`、blockers，
+  Form 显示进度条并在 blocker 清空前禁用提交（`shared/core/form.ts`、`client/components/inputs.tsx`）。
+  新增 `gallery/Form-progress.ui`，并给 `Checklist-summary.ui` 加了 `min: 2`。
+- **DSH `--dsw-alias-*` theme token** — `withDshTokens()` 读取
+  `--dsw-alias-bg-base` / `bg-layer-1` / `card-fill` / `bg-layer-2` / `border-l2` /
+  `label-primary` / `label-secondary` / `button-primary-fill` / `label-primary-foreground`；
+  宿主没有 token 时退回 Paseo 调色板。状态文字色保留 Paseo 的高对比值（DSH 的
+  success / warn primary 是图标强度色，白底小字对比度不够）。
+- **`When(condition, children)` 条件 sugar** — `When($plan == "Pro", [Slider(...)])`，
+  假值时候不渲染 children；新增 `gallery/When.ui`。
+- **`Visual(html, title?, height?)` 卡内自包含 HTML** — 复用 ```app 的
+  `allow-scripts` + 无网络 sandboxed iframe 挂载桥，可直接嵌在 Card 里并有独立标题/高度
+  （`client/components/visual.tsx`）；新增 `gallery/Visual.ui`。
+
+第二轮面板变化：组件 88 → **90**，画廊实例 178 → **181**，测试 178 → **181 全通过**。
+第二轮文件：`src/client/compat/theme.ts`、`client/components/inputs.tsx`、
+`client/components/layout.tsx`、`client/components/visual.tsx`、`client/render.tsx`、
+`shared/core/catalog.ts`、`shared/core/form.ts`、`shared/core/markdown.ts`、
+`shared/logic/fieldLogic.ts`、`shared/instructions.ts`、`src/dsh/server.ts`、
+`gallery/{Form-progress,When,Visual,Checklist-summary}.ui`、`src/dsh/dsh.test.ts`。
+
+重组件（ECharts / Mermaid / 3D / KaTeX / 二维码 / Panel / 导出）仍是大工程，不在
+“下一步可选”四项内，留待单独一轮。

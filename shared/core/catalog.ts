@@ -96,6 +96,11 @@ export const COMPONENTS = {
     group: "Layout",
     params: [],
   },
+  When: {
+    group: "Layout",
+    params: [{ name: "condition", kind: "any" }, children],
+    summary: "conditional sugar: render children only when condition is truthy, e.g. When($plan == \"Pro\", [Slider($n, 1, 50)])",
+  },
   Text: {
     group: "Content",
     params: [{ name: "text", kind: "text" }, tone],
@@ -275,9 +280,11 @@ export const COMPONENTS = {
       { name: "options", kind: "list" },
       label,
       { name: "max", kind: "number", optional: true },
+      { name: "min", kind: "number", optional: true },
+      { name: "required", kind: "boolean", optional: true },
     ],
     summary:
-      "multi-select: state must start []; options are strings or {value,label?,detail?,meta?,icon?,recommended?,disabled?,reason?}; the whole row is clickable and carries its own description; max: N caps picks",
+      "multi-select: state must start []; options are strings or {value,label?,detail?,meta?,icon?,recommended?,disabled?,reason?}; the whole row is clickable and carries its own description; max: N caps picks; min: N / required: true block the sibling Form submit until enough are picked",
   },
   ListEditor: {
     group: "Inputs",
@@ -386,6 +393,15 @@ export const COMPONENTS = {
       { name: "points", kind: "list" },
     ],
     summary: "numbered pins on an image: {x, y (% across, down), title, text?}",
+  },
+  Visual: {
+    group: "Media",
+    params: [
+      { name: "html", kind: "text" },
+      { name: "title", kind: "string", optional: true },
+      { name: "height", kind: "number", optional: true },
+    ],
+    summary: "self-contained HTML in a sandboxed iframe inside the card (same no-network sandbox as ```app); for an inline mini tool or preview",
   },
   Entity: {
     group: "Content",

@@ -11,7 +11,7 @@ import { validate } from "./validate";
 export type { Program } from "./ast";
 export { collectLoads, dataKey, MAX_SNIPPET_LINES, parseDataFile, type DataRequest, type LoadedData } from "./data";
 export { evaluate, initialState } from "./evaluate";
-export { formMessage } from "./form";
+export { formMessage, formProgress, type FormBlocker, type FormProgress } from "./form";
 export {
   imageSearches,
   specToMarkdown,

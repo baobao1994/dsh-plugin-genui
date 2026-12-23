@@ -1,0 +1,13 @@
+$plan = "Pro"
+$seats = 12
+Card("When：按条件显示字段", [
+  Text("切换方案，下面只显示当前方案需要的字段。"),
+  Choice($plan, ["Basic", "Pro"], label: "方案"),
+  When($plan == "Pro", [
+    Slider($seats, 1, 50, label: "Seats（仅 Pro）"),
+    Text("Pro 可调座位数：当前 " + $seats)
+  ]),
+  When($plan == "Basic", [
+    Callout("Basic 固定 5 个座位，无需再选。", "info")
+  ])
+])

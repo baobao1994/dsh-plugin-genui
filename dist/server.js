@@ -54,6 +54,11 @@ var COMPONENTS = {
     group: "Layout",
     params: []
   },
+  When: {
+    group: "Layout",
+    params: [{ name: "condition", kind: "any" }, children],
+    summary: 'conditional sugar: render children only when condition is truthy, e.g. When($plan == "Pro", [Slider($n, 1, 50)])'
+  },
   Text: {
     group: "Content",
     params: [{ name: "text", kind: "text" }, tone],
@@ -232,9 +237,11 @@ var COMPONENTS = {
       { name: "value", kind: "binding", holds: "list" },
       { name: "options", kind: "list" },
       label,
-      { name: "max", kind: "number", optional: true }
+      { name: "max", kind: "number", optional: true },
+      { name: "min", kind: "number", optional: true },
+      { name: "required", kind: "boolean", optional: true }
     ],
-    summary: "multi-select: state must start []; options are strings or {value,label?,detail?,meta?,icon?,recommended?,disabled?,reason?}; the whole row is clickable and carries its own description; max: N caps picks"
+    summary: "multi-select: state must start []; options are strings or {value,label?,detail?,meta?,icon?,recommended?,disabled?,reason?}; the whole row is clickable and carries its own description; max: N caps picks; min: N / required: true block the sibling Form submit until enough are picked"
   },
   ListEditor: {
     group: "Inputs",
@@ -342,6 +349,15 @@ var COMPONENTS = {
       { name: "points", kind: "list" }
     ],
     summary: "numbered pins on an image: {x, y (% across, down), title, text?}"
+  },
+  Visual: {
+    group: "Media",
+    params: [
+      { name: "html", kind: "text" },
+      { name: "title", kind: "string", optional: true },
+      { name: "height", kind: "number", optional: true }
+    ],
+    summary: "self-contained HTML in a sandboxed iframe inside the card (same no-network sandbox as ```app); for an inline mini tool or preview"
   },
   Entity: {
     group: "Content",
@@ -1022,28 +1038,28 @@ var Lexer = defineClass(
       this.advance();
       const quasis = [];
       const parts = [];
-      let text = "";
+      let text2 = "";
       for (; ; ) {
         const c = this.src[this.i];
         if (c === void 0) {
           this.diagnostics.report(pos, "unterminated template: close it with `");
-          quasis.push(text);
+          quasis.push(text2);
           return { ...pos, t: "tpl", quasis, parts };
         }
         if (c === "`") {
           this.advance();
-          quasis.push(text);
+          quasis.push(text2);
           return { ...pos, t: "tpl", quasis, parts };
         }
         if (c === "\\") {
-          text += this.escape() ?? "";
+          text2 += this.escape() ?? "";
         } else if (c === "$" && this.src[this.i + 1] === "{") {
           this.advance(2);
-          quasis.push(text);
-          text = "";
+          quasis.push(text2);
+          text2 = "";
           parts.push(this.run(true));
         } else {
-          text += c;
+          text2 += c;
           this.advance();
         }
       }
@@ -1570,9 +1586,9 @@ var NAME = /[A-Za-z_:][-A-Za-z0-9_:.]*/y;
 var ATTRIBUTE = /\s+([A-Za-z_:][-A-Za-z0-9_:.]*)\s*=\s*("([^"<]*)"|'([^'<]*)')/y;
 var TAG_END = /\s*(\/?)>/y;
 var PREDEFINED = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'" };
-function lineAt(text, index) {
+function lineAt(text2, index) {
   let line = 1;
-  for (let at2 = text.indexOf("\n"); at2 !== -1 && at2 < index; at2 = text.indexOf("\n", at2 + 1)) line++;
+  for (let at2 = text2.indexOf("\n"); at2 !== -1 && at2 < index; at2 = text2.indexOf("\n", at2 + 1)) line++;
   return line;
 }
 function decode(raw, source, start) {
@@ -1591,75 +1607,75 @@ function decode(raw, source, start) {
   });
 }
 function parseXml(source) {
-  const text = source.startsWith("\uFEFF") ? source.slice(1) : source;
+  const text2 = source.startsWith("\uFEFF") ? source.slice(1) : source;
   const stack = [];
   let root = null;
   let index = 0;
   const fail = (message, at2 = index) => {
-    throw new JUnitError(`line ${lineAt(text, at2)}: ${message}`);
+    throw new JUnitError(`line ${lineAt(text2, at2)}: ${message}`);
   };
   const skipPast = (terminator, what) => {
-    const end = text.indexOf(terminator, index);
+    const end = text2.indexOf(terminator, index);
     if (end === -1) fail(`${what} never closes`);
     index = end + terminator.length;
   };
-  while (index < text.length) {
-    const open3 = text.indexOf("<", index);
-    const chunkEnd = open3 === -1 ? text.length : open3;
+  while (index < text2.length) {
+    const open3 = text2.indexOf("<", index);
+    const chunkEnd = open3 === -1 ? text2.length : open3;
     if (chunkEnd > index) {
-      const chunk = text.slice(index, chunkEnd);
+      const chunk = text2.slice(index, chunkEnd);
       const current = stack[stack.length - 1];
       if (current === void 0) {
         if (chunk.trim() !== "") fail(root === null ? "text before the root element" : "text after the root element");
       } else {
-        current.text += decode(chunk, text, index);
+        current.text += decode(chunk, text2, index);
       }
       index = chunkEnd;
       if (open3 === -1) break;
     }
-    if (text.startsWith("<!--", index)) {
+    if (text2.startsWith("<!--", index)) {
       skipPast("-->", "a comment");
-    } else if (text.startsWith("<![CDATA[", index)) {
+    } else if (text2.startsWith("<![CDATA[", index)) {
       const current = stack[stack.length - 1];
       if (current === void 0) fail("CDATA outside an element");
       const start = index + 9;
-      const end = text.indexOf("]]>", start);
+      const end = text2.indexOf("]]>", start);
       if (end === -1) fail("a CDATA section never closes");
-      current.text += text.slice(start, end);
+      current.text += text2.slice(start, end);
       index = end + 3;
-    } else if (text.startsWith("<!", index)) {
+    } else if (text2.startsWith("<!", index)) {
       fail("DOCTYPE and other declarations are not read; a JUnit report needs none");
-    } else if (text.startsWith("<?", index)) {
+    } else if (text2.startsWith("<?", index)) {
       skipPast("?>", "a processing instruction");
-    } else if (text.startsWith("</", index)) {
+    } else if (text2.startsWith("</", index)) {
       NAME.lastIndex = index + 2;
-      const name2 = NAME.exec(text)?.[0];
+      const name2 = NAME.exec(text2)?.[0];
       if (name2 === void 0) fail("a closing tag without a name");
       const current = stack.pop();
       if (current === void 0) fail(`</${name2}> closes nothing`);
       if (current.name !== name2) fail(`</${name2}> closes <${current.name}>`);
       const close = /\s*>/y;
       close.lastIndex = index + 2 + name2.length;
-      if (close.exec(text) === null) fail(`</${name2}> is malformed`);
+      if (close.exec(text2) === null) fail(`</${name2}> is malformed`);
       index = close.lastIndex;
     } else {
       NAME.lastIndex = index + 1;
-      const name2 = NAME.exec(text)?.[0];
+      const name2 = NAME.exec(text2)?.[0];
       if (name2 === void 0) fail('a "<" that starts no tag (write &lt;)');
       let at2 = index + 1 + name2.length;
       const attributes = /* @__PURE__ */ new Map();
       for (; ; ) {
         ATTRIBUTE.lastIndex = at2;
-        const attribute2 = ATTRIBUTE.exec(text);
+        const attribute2 = ATTRIBUTE.exec(text2);
         if (attribute2 === null) break;
         const [, key, , doubleQuoted, singleQuoted] = attribute2;
         if (attributes.has(key)) fail(`<${name2}> repeats the attribute ${key}`, at2);
         const raw = doubleQuoted ?? singleQuoted;
-        attributes.set(key, decode(raw, text, at2 + attribute2[0].indexOf(raw)));
+        attributes.set(key, decode(raw, text2, at2 + attribute2[0].indexOf(raw)));
         at2 = ATTRIBUTE.lastIndex;
       }
       TAG_END.lastIndex = at2;
-      const end = TAG_END.exec(text);
+      const end = TAG_END.exec(text2);
       if (end === null) fail(`<${name2}> is malformed`, at2);
       if (stack.length === 0 && root !== null) fail("a second root element");
       if (stack.length >= MAX_DEPTH) fail(`elements are nested more than ${MAX_DEPTH} deep`);
@@ -1670,7 +1686,7 @@ function parseXml(source) {
       index = TAG_END.lastIndex;
     }
   }
-  if (stack.length > 0) fail(`<${stack[stack.length - 1].name}> never closes`, text.length);
+  if (stack.length > 0) fail(`<${stack[stack.length - 1].name}> never closes`, text2.length);
   if (root === null) throw new JUnitError("the file has no XML element");
   return root;
 }
@@ -1711,7 +1727,7 @@ function testRecord(testcase, suite) {
   const message = problem !== void 0 ? problemText(problem) : skipped !== void 0 ? problemText(skipped) : null;
   if (message !== null) record5.message = message;
   if (problem !== void 0) {
-    const output2 = testcase.children.filter((child2) => child2.name === "system-out" || child2.name === "system-err").map((child2) => child2.text.trim()).filter((text) => text !== "").join("\n");
+    const output2 = testcase.children.filter((child2) => child2.name === "system-out" || child2.name === "system-err").map((child2) => child2.text.trim()).filter((text2) => text2 !== "").join("\n");
     if (output2 !== "") record5.output = output2;
   }
   return record5;
@@ -1849,10 +1865,10 @@ function snippetRangeError(from, to) {
   if (from !== null && to !== null && from > to) return `\`from\` (${from}) is after \`to\` (${to})`;
   return null;
 }
-function snippetLines(text, from, to) {
+function snippetLines(text2, from, to) {
   const rangeError = snippetRangeError(from, to);
   if (rangeError !== null) return { code: null, error: rangeError };
-  const lines = text.split(/\r?\n/);
+  const lines = text2.split(/\r?\n/);
   if (lines[lines.length - 1] === "") lines.pop();
   if (lines.length === 0) return { code: null, error: "the file is empty" };
   const start = from ?? 1;
@@ -1947,8 +1963,8 @@ function languageOf(path4) {
   const extension = /\.([^.]+)$/.exec(name2)?.[1];
   return extension !== void 0 && Object.hasOwn(LANGUAGES, extension) ? LANGUAGES[extension] : null;
 }
-function parseDataFile(path4, text) {
-  const body = text.startsWith("\uFEFF") ? text.slice(1) : text;
+function parseDataFile(path4, text2) {
+  const body = text2.startsWith("\uFEFF") ? text2.slice(1) : text2;
   const extension = /\.([^./\\]+)$/.exec(path4)?.[1].toLowerCase();
   let value;
   try {
@@ -1990,9 +2006,9 @@ var DataError = defineClass(
   void 0,
   Error
 );
-function parseJsonLines(text) {
+function parseJsonLines(text2) {
   const values = [];
-  text.split(/\r?\n/).forEach((line, index) => {
+  text2.split(/\r?\n/).forEach((line, index) => {
     if (line.trim() === "") return;
     try {
       values.push(JSON.parse(line));
@@ -2002,7 +2018,7 @@ function parseJsonLines(text) {
   });
   return values;
 }
-function parseCsv(text) {
+function parseCsv(text2) {
   const records = [];
   let record5 = [];
   let field3 = "";
@@ -2017,24 +2033,24 @@ function parseCsv(text) {
     if (record5.length > 1 || record5[0] !== "") records.push(record5);
     record5 = [];
   };
-  while (i < text.length) {
-    const char = text[i];
+  while (i < text2.length) {
+    const char = text2[i];
     if (char === '"' && field3 === "") {
       const start = line;
       i++;
       for (; ; ) {
-        if (i >= text.length) throw new DataError(`a quoted field starting on line ${start} never closes`);
-        if (text[i] === '"') {
-          if (text[i + 1] !== '"') break;
+        if (i >= text2.length) throw new DataError(`a quoted field starting on line ${start} never closes`);
+        if (text2[i] === '"') {
+          if (text2[i + 1] !== '"') break;
           field3 += '"';
           i += 2;
         } else {
-          if (text[i] === "\n") line++;
-          field3 += text[i++];
+          if (text2[i] === "\n") line++;
+          field3 += text2[i++];
         }
       }
       i++;
-      const next = text[i];
+      const next = text2[i];
       if (next !== void 0 && next !== "," && next !== "\n" && next !== "\r") {
         throw new DataError(`unexpected text after a closing quote on line ${line}`);
       }
@@ -2043,7 +2059,7 @@ function parseCsv(text) {
       i++;
     } else if (char === "\n" || char === "\r") {
       endRecord();
-      i += char === "\r" && text[i + 1] === "\n" ? 2 : 1;
+      i += char === "\r" && text2[i + 1] === "\n" ? 2 : 1;
       line++;
     } else {
       field3 += char;
@@ -2069,13 +2085,13 @@ function table(records) {
   });
 }
 var NUMBER2 = /^-?(0|[1-9]\d*)(\.\d+)?([eE][-+]?\d+)?$/;
-function cell(text) {
-  const trimmed = text.trim();
+function cell(text2) {
+  const trimmed = text2.trim();
   if (trimmed === "") return null;
   if (NUMBER2.test(trimmed)) return Number(trimmed);
   const lower = trimmed.toLowerCase();
   if (lower === "true" || lower === "false") return lower === "true";
-  return text;
+  return text2;
 }
 function check(root) {
   if (Array.isArray(root) && root.length > LIMITS.loadedListLength) {
@@ -2866,11 +2882,11 @@ function normalizeChartSeries(value) {
   }
   return { ok: false, detail: describe2(value) };
 }
-function checkString(text, pos) {
-  if (text.length > MAX_STRING_LENGTH) {
+function checkString(text2, pos) {
+  if (text2.length > MAX_STRING_LENGTH) {
     throw new RuntimeError(pos, `text longer than ${MAX_STRING_LENGTH} characters`);
   }
-  return text;
+  return text2;
 }
 function checkLength(list3, pos) {
   if (list3.length > LIMITS.listLength) {
@@ -2956,11 +2972,11 @@ var Interpreter = defineClass(
         case "literal":
           return expr.value;
         case "template": {
-          let text = expr.quasis[0];
+          let text2 = expr.quasis[0];
           expr.parts.forEach((part, index) => {
-            text += toText(this.expr(part, scope), part.pos) + expr.quasis[index + 1];
+            text2 += toText(this.expr(part, scope), part.pos) + expr.quasis[index + 1];
           });
-          return checkString(text, expr.pos);
+          return checkString(text2, expr.pos);
         }
         case "state":
           return Object.hasOwn(this.state, expr.name) ? this.state[expr.name] : null;
@@ -3246,8 +3262,8 @@ var Interpreter = defineClass(
         } else if (isNode(item)) {
           out.push(item);
         } else if (isAction(item) && item.type !== "set") {
-          const text = item.type === "openUrl" ? `Open ${new URL(item.url).host}` : item.type === "copy" ? "Copy" : item.text;
-          out.push(this.node("Button", `${key}.${out.length}`, { label: text, action: [item], variant: null, icon: null }, pos));
+          const text2 = item.type === "openUrl" ? `Open ${new URL(item.url).host}` : item.type === "copy" ? "Copy" : item.text;
+          out.push(this.node("Button", `${key}.${out.length}`, { label: text2, action: [item], variant: null, icon: null }, pos));
         } else {
           throw new RuntimeError(pos, `${label5} must be components or text, got ${describe2(item)}`);
         }
@@ -3281,17 +3297,17 @@ var Interpreter = defineClass(
       if (value === null || typeof value === "object") {
         throw new RuntimeError(first3.pos, `${call.name} needs text, got ${describe2(value)}`);
       }
-      const text = String(value);
+      const text2 = String(value);
       switch (call.name) {
         case "Send":
-          return { kind: "action", type: "send", text };
+          return { kind: "action", type: "send", text: text2 };
         case "Copy":
-          return { kind: "action", type: "copy", text };
+          return { kind: "action", type: "copy", text: text2 };
         case "Queue":
-          return { kind: "action", type: "queue", text };
+          return { kind: "action", type: "queue", text: text2 };
         case "OpenUrl":
-          if (!/^https?:\/\//i.test(text)) throw new RuntimeError(first3.pos, "OpenUrl needs an http:// or https:// URL");
-          return { kind: "action", type: "openUrl", url: text };
+          if (!/^https?:\/\//i.test(text2)) throw new RuntimeError(first3.pos, "OpenUrl needs an http:// or https:// URL");
+          return { kind: "action", type: "openUrl", url: text2 };
       }
       throw new RuntimeError(call.pos, `unknown action \`${call.name}\``);
     },
@@ -3624,9 +3640,66 @@ function evaluate(program, state, data = NO_DATA) {
 }
 
 // shared/logic/values.ts
+function isObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function isScalar(value) {
+  return value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+}
+function text(value) {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return "";
+}
+function optionalText(value) {
+  return value === void 0 || value === null ? null : text(value);
+}
+function list(value) {
+  return Array.isArray(value) ? value : [];
+}
 var NUMBER_FORMAT = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 2
 });
+
+// shared/logic/fieldLogic.ts
+function checklistField(value) {
+  const shown = optionalText(value);
+  return shown === null || shown.trim() === "" ? null : shown.trim();
+}
+function checklistOptions(options) {
+  if (!Array.isArray(options)) return null;
+  return list(options).flatMap((option) => {
+    if (isScalar(option)) {
+      if (option === null) return [];
+      return [{
+        value: option,
+        label: String(option),
+        detail: null,
+        meta: null,
+        icon: null,
+        recommended: false,
+        disabled: false,
+        reason: null
+      }];
+    }
+    if (!isObject(option)) return [];
+    const entry = option;
+    const label5 = checklistField(entry.label) ?? checklistField(entry.title);
+    const value = isScalar(entry.value) && entry.value !== null ? entry.value : label5;
+    if (value === null || value === void 0) return [];
+    const detail = checklistField(entry.detail) ?? checklistField(entry.hint);
+    return [{
+      value,
+      label: label5 ?? String(value),
+      detail: detail === "" ? null : detail,
+      meta: checklistField(entry.meta),
+      icon: checklistField(entry.icon),
+      recommended: entry.recommended === true,
+      disabled: entry.disabled === true,
+      reason: checklistField(entry.reason)
+    }];
+  });
+}
 
 // shared/core/form.ts
 var NUMBER3 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
@@ -3652,8 +3725,8 @@ function pick(item, keys) {
 function strings(value) {
   const items = Array.isArray(value) ? value : value === void 0 ? [] : [value];
   return items.flatMap((item) => {
-    const text = str(item) ?? pick(record(item) ?? {}, ["text", "title", "name", "issue", "detail", "message"]);
-    return text === null ? [] : [text];
+    const text2 = str(item) ?? pick(record(item) ?? {}, ["text", "title", "name", "issue", "detail", "message"]);
+    return text2 === null ? [] : [text2];
   });
 }
 var STATUS_WORDS = (() => {
@@ -3735,8 +3808,8 @@ function readEvidence(value) {
     if (line === null && IMAGE_EXTENSION.test(location2.path)) return [{ kind: "image", src: location2.path, label: label5 }];
     return [{ kind: "file", path: location2.path, line, endLine: end !== null && line !== null && end >= line ? end : null, label: label5 }];
   }
-  const text = pick(item, ["text", "output", "excerpt", "value", "summary"]);
-  return text === null ? [] : [{ kind: "text", text, label: label5 }];
+  const text2 = pick(item, ["text", "output", "excerpt", "value", "summary"]);
+  return text2 === null ? [] : [{ kind: "text", text: text2, label: label5 }];
 }
 var NAME_KEYS = ["name", "criterion", "title", "requirement", "check", "label", "item"];
 var STATUS_KEYS = ["status", "state", "result", "outcome"];
@@ -3876,7 +3949,7 @@ function findSource(value) {
   const statedVerdict = pick(object2, ["verdict", "decision"]);
   const limitations = strings(object2.limitations ?? object2.caveats);
   const wrapper = { ...base, columns: object2.columns, title, ownerComplete, statedVerdict, limitations };
-  const blockers = strings(object2.blockers).map((text) => ({ name: text, status: "blocked" }));
+  const blockers = strings(object2.blockers).map((text2) => ({ name: text2, status: "blocked" }));
   for (const key of LIST_KEYS) {
     const items = object2[key];
     if (Array.isArray(items)) return { ...wrapper, items: [...items, ...blockers] };
@@ -4200,11 +4273,11 @@ function readMeta(entry) {
   const out = [];
   const seen = /* @__PURE__ */ new Set();
   const add = (key, value) => {
-    const text = scalarText(value);
+    const text2 = scalarText(value);
     const id = metaKey(key);
-    if (text === null || id === "" || seen.has(id)) return;
+    if (text2 === null || id === "" || seen.has(id)) return;
     seen.add(id);
-    out.push([key.trim(), text]);
+    out.push([key.trim(), text2]);
   };
   if (entry.meta !== void 0 && isPlainObject(entry.meta)) for (const [key, value] of Object.entries(entry.meta)) add(key, value);
   for (const [key, value] of Object.entries(entry)) if (!Object.hasOwn(ENTRY_KEYS, key)) add(key, value);
@@ -4437,24 +4510,24 @@ function first(fields2, keys, read) {
 }
 function speakerName(value) {
   if (value === null) return null;
-  const text = String(value).trim();
-  if (text === "") return null;
-  return /^\d+$/.test(text) || /^[A-Z]$/.test(text) ? `Speaker ${text}` : text;
+  const text2 = String(value).trim();
+  if (text2 === "") return null;
+  return /^\d+$/.test(text2) || /^[A-Z]$/.test(text2) ? `Speaker ${text2}` : text2;
 }
 function rawWord(item, inherited) {
   if (typeof item === "string") {
-    const text2 = item.trim();
-    return text2 === "" ? null : { text: text2, start: null, end: null, speaker: inherited, confidence: null };
+    const text3 = item.trim();
+    return text3 === "" ? null : { text: text3, start: null, end: null, speaker: inherited, confidence: null };
   }
   const fields2 = objectFields(item);
   if (fields2 === null) return null;
-  const text = first(fields2, TEXT_KEYS, str2)?.trim() ?? "";
-  if (text === "") return null;
+  const text2 = first(fields2, TEXT_KEYS, str2)?.trim() ?? "";
+  if (text2 === "") return null;
   const start = num(fields2.start) ?? num(fields2.start_time) ?? num(fields2.from);
   const end = num(fields2.end) ?? num(fields2.end_time) ?? num(fields2.to);
   const confidence = first(fields2, CONFIDENCE_KEYS, num);
   return {
-    text,
+    text: text2,
     start,
     end,
     speaker: speakerName(first(fields2, SPEAKER_KEYS, str2)) ?? inherited,
@@ -4486,8 +4559,8 @@ function timedWords(raws, unit) {
   });
   return { words, untimed };
 }
-function segmentWords(text, start, end, speaker) {
-  const pieces2 = text.split(/\s+/).filter((piece) => piece !== "");
+function segmentWords(text2, start, end, speaker) {
+  const pieces2 = text2.split(/\s+/).filter((piece) => piece !== "");
   if (start === null || end === null || !(end >= start) || start < 0) {
     return pieces2.map((piece) => ({ text: piece, start: null, end: null, timing: "none", window: null, speaker, confidence: null }));
   }
@@ -4507,13 +4580,13 @@ function bestTiming(words) {
   return "none";
 }
 var CUE_TIME = /^\s*((?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3})\s*-->\s*((?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3})/;
-function cueSeconds(text) {
-  const parts = text.replace(",", ".").split(":").map(Number);
+function cueSeconds(text2) {
+  const parts = text2.replace(",", ".").split(":").map(Number);
   return parts.reduce((sum2, part) => sum2 * 60 + part, 0);
 }
-function subtitleWords(text) {
+function subtitleWords(text2) {
   const words = [];
-  const lines = text.split(/\r?\n/);
+  const lines = text2.split(/\r?\n/);
   for (let index = 0; index < lines.length; index++) {
     const match = CUE_TIME.exec(lines[index]);
     if (match === null) continue;
@@ -4544,16 +4617,16 @@ function whisperCpp(fields2, list3) {
     const built = [];
     for (const token of tokens) {
       const item = objectFields(token);
-      const text2 = item === null ? null : str2(item.text);
-      if (item === null || text2 === null || /^\[_[A-Z]+_?.*\]$/.test(text2.trim()) || text2.trim() === "") continue;
+      const text3 = item === null ? null : str2(item.text);
+      if (item === null || text3 === null || /^\[_[A-Z]+_?.*\]$/.test(text3.trim()) || text3.trim() === "") continue;
       const tokenOffsets = objectFields(item.offsets);
       const start = tokenOffsets === null ? null : num(tokenOffsets.from);
       const end = tokenOffsets === null ? null : num(tokenOffsets.to);
       const p = num(item.p);
       const current = built[built.length - 1];
-      if (current === void 0 || /^\s/.test(text2)) built.push({ text: text2.trim(), start, end, p: p === null ? [] : [p] });
+      if (current === void 0 || /^\s/.test(text3)) built.push({ text: text3.trim(), start, end, p: p === null ? [] : [p] });
       else {
-        current.text += text2;
+        current.text += text3;
         current.end = end ?? current.end;
         if (p !== null) current.p.push(p);
       }
@@ -4573,9 +4646,9 @@ function whisperCpp(fields2, list3) {
       }
       continue;
     }
-    const text = str2(segment.text) ?? "";
+    const text2 = str2(segment.text) ?? "";
     const speaker = speakerName(str2(segment.speaker));
-    words.push(...segmentWords(text, from === null ? null : from / 1e3, to === null ? null : to / 1e3, speaker));
+    words.push(...segmentWords(text2, from === null ? null : from / 1e3, to === null ? null : to / 1e3, speaker));
   }
   const params = objectFields(fields2.params);
   const model = params === null ? null : str2(params.model);
@@ -4640,9 +4713,9 @@ function wordList(list3, unit) {
   const { words, untimed } = timedWords(raws, unit);
   return { words, source: "words", detail: null, name: null, untimed };
 }
-function textContent(text) {
-  if (text.split(/\r?\n/, 40).some((line) => CUE_TIME.test(line))) return { words: subtitleWords(text), source: "subtitles", detail: null, name: null, untimed: 0 };
-  const words = text.replace(/^WEBVTT.*$/m, "").split(/\s+/).filter((piece) => piece !== "").map((piece) => ({ text: piece, start: null, end: null, timing: "none", window: null, speaker: null, confidence: null }));
+function textContent(text2) {
+  if (text2.split(/\r?\n/, 40).some((line) => CUE_TIME.test(line))) return { words: subtitleWords(text2), source: "subtitles", detail: null, name: null, untimed: 0 };
+  const words = text2.replace(/^WEBVTT.*$/m, "").split(/\s+/).filter((piece) => piece !== "").map((piece) => ({ text: piece, start: null, end: null, timing: "none", window: null, speaker: null, confidence: null }));
   return { words, source: "text", detail: null, name: null, untimed: 0 };
 }
 function content(value, unit) {
@@ -4755,8 +4828,8 @@ function numberKind(word) {
   if (Object.hasOwn(SCALES, word)) return "scale";
   return null;
 }
-function pieces(text) {
-  return text.normalize("NFKC").toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'").replace(/(\d),(?=\d{3}\b)/g, "$1").replace(/(\d):(?=\d{2}\b)/g, "$1").replace(/(\d)\s*%/g, "$1 percent").replace(/&/g, " and ").replace(/'/g, "").replace(/(\d)\.(?=\d)/g, "$1\0").replace(/[^\p{L}\p{N}\p{M}\u0000]+/gu, " ").replace(/\u0000/g, ".").split(" ").filter((piece) => piece !== "");
+function pieces(text2) {
+  return text2.normalize("NFKC").toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'").replace(/(\d),(?=\d{3}\b)/g, "$1").replace(/(\d):(?=\d{2}\b)/g, "$1").replace(/(\d)\s*%/g, "$1 percent").replace(/&/g, " and ").replace(/'/g, "").replace(/(\d)\.(?=\d)/g, "$1\0").replace(/[^\p{L}\p{N}\p{M}\u0000]+/gu, " ").replace(/\u0000/g, ".").split(" ").filter((piece) => piece !== "");
 }
 function spokenNumber(list3, at2) {
   const group = numberGroup(list3, at2);
@@ -4845,14 +4918,14 @@ function numberGroup(list3, at2) {
   if (last === null) return null;
   return { value: total2 + current, next: index, ordinal, scaled };
 }
-function digitKey(text) {
-  const ordinal = /^(\d+)(st|nd|rd|th)$/.exec(text);
-  return ordinal === null ? text : `${Number(ordinal[1])}th`;
+function digitKey(text2) {
+  const ordinal = /^(\d+)(st|nd|rd|th)$/.exec(text2);
+  return ordinal === null ? text2 : `${Number(ordinal[1])}th`;
 }
 function tokenize2(words) {
   const list3 = [];
   words.forEach((word, index2) => {
-    for (const text of pieces(word.text)) list3.push({ text, word: index2 });
+    for (const text2 of pieces(word.text)) list3.push({ text: text2, word: index2 });
   });
   const tokens = [];
   let index = 0;
@@ -5264,13 +5337,13 @@ function readContext(value) {
   if (fields2 === null) return null;
   const context = {};
   for (const [key, item] of Object.entries(fields2)) {
-    const text = typeof item === "boolean" ? item ? "yes" : "no" : label2(item);
-    if (key.trim() !== "" && text !== "") context[key.trim()] = text;
+    const text2 = typeof item === "boolean" ? item ? "yes" : "no" : label2(item);
+    if (key.trim() !== "" && text2 !== "") context[key.trim()] = text2;
   }
   return Object.keys(context).length === 0 ? null : context;
 }
 function sameCondition(a, b) {
-  const normal = (text) => text.trim().toLowerCase().replace(/\s+/g, " ");
+  const normal = (text2) => text2.trim().toLowerCase().replace(/\s+/g, " ");
   return normal(a) === normal(b);
 }
 function mergeContexts(...contexts) {
@@ -5325,7 +5398,7 @@ function readSide(value) {
   };
 }
 function labels(value) {
-  if (Array.isArray(value)) return value.map(label2).filter((text) => text !== "");
+  if (Array.isArray(value)) return value.map(label2).filter((text2) => text2 !== "");
   const one = label2(value);
   return one === "" ? [] : one.split(/\s*,\s*/);
 }
@@ -5845,11 +5918,11 @@ function duLine(line) {
   const factor = DU_SUFFIX[(match[2] ?? "").toLowerCase()];
   return { bytes: amount * factor, path: match[3] };
 }
-function readDu(text) {
+function readDu(text2) {
   const root = draft("");
   let ignored = 0;
   let lines = 0;
-  for (const raw of text.split(/\r?\n/)) {
+  for (const raw of text2.split(/\r?\n/)) {
     if (raw.trim() === "") continue;
     const parsed = duLine(raw);
     const parts = parsed === null ? [] : pathSegments(parsed.path);
@@ -6187,8 +6260,8 @@ function readTrace(events) {
       if (fn !== "") parts.push(fn);
       if (url2 !== "") parts.push(url2);
     }
-    const text = parts.filter((part) => part !== "").join(" \xB7 ");
-    return text === "" ? null : text;
+    const text2 = parts.filter((part) => part !== "").join(" \xB7 ");
+    return text2 === "" ? null : text2;
   };
   for (const event of events) {
     const fields2 = objectFields(event);
@@ -6299,8 +6372,8 @@ function count(value) {
 function listOf(value) {
   return Array.isArray(value) ? value : [];
 }
-function plainLines(text) {
-  return text.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").split(/\r?\n/);
+function plainLines(text2) {
+  return text2.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").split(/\r?\n/);
 }
 function reportPath(raw) {
   let path4 = raw.trim();
@@ -6397,10 +6470,10 @@ function fromIstanbul(object2) {
   }
   return { format: "istanbul", unit: "lines", total: istanbulMetrics(fieldsOf(object2.total)), files };
 }
-function isLcov(text) {
-  return /^SF:/m.test(text) && /^end_of_record/m.test(text);
+function isLcov(text2) {
+  return /^SF:/m.test(text2) && /^end_of_record/m.test(text2);
 }
-function fromLcov(text) {
+function fromLcov(text2) {
   const files = [];
   let path4 = null;
   let hits = /* @__PURE__ */ new Map();
@@ -6408,7 +6481,7 @@ function fromLcov(text) {
   let functionHits = /* @__PURE__ */ new Map();
   let branches = { total: 0, covered: 0 };
   const ratio = (covered, total2) => total2 === null ? null : { covered: Math.min(covered ?? 0, total2), total: total2 };
-  for (const raw of plainLines(text)) {
+  for (const raw of plainLines(text2)) {
     const line = raw.trim();
     const colon = line.indexOf(":");
     const tag = colon === -1 ? line : line.slice(0, colon);
@@ -6520,12 +6593,12 @@ function fromCoveragePy(object2) {
   return { format: "coverage.py", unit: "lines", total: given === null ? totals(files) : pyMetrics(given), files };
 }
 var GO_BLOCK = /^(.+):(\d+)\.(\d+),(\d+)\.(\d+) (\d+) (\d+)$/;
-function isGoProfile(text) {
-  return /^mode: (?:set|count|atomic)\s*$/m.test(text);
+function isGoProfile(text2) {
+  return /^mode: (?:set|count|atomic)\s*$/m.test(text2);
 }
-function fromGo(text) {
+function fromGo(text2) {
   const blocks2 = /* @__PURE__ */ new Map();
-  for (const raw of plainLines(text)) {
+  for (const raw of plainLines(text2)) {
     const match = GO_BLOCK.exec(raw.trim());
     if (match === null) continue;
     const [, file2, startLine, startColumn, endLine, endColumn, statements, hits] = match;
@@ -6713,8 +6786,8 @@ function finding(fields2) {
     ...fields2
   };
 }
-function looksLikePatch(text) {
-  return /^@@ -\d/m.test(text) || /^--- /m.test(text) && /^\+\+\+ /m.test(text) || /^diff --git /m.test(text);
+function looksLikePatch(text2) {
+  return /^@@ -\d/m.test(text2) || /^--- /m.test(text2) && /^\+\+\+ /m.test(text2) || /^diff --git /m.test(text2);
 }
 function splitLocation(raw) {
   const match = /^(.+?)(?::(\d+)(?::(\d+))?|\((\d+),(\d+)\))$/.exec(raw.trim());
@@ -6816,9 +6889,9 @@ function eslintEdit(fix) {
   const range = listOf(fix?.range);
   const start = count(range[0]);
   const end = count(range[1]);
-  const text = fix?.text;
-  if (start === null || end === null || end < start || typeof text !== "string") return null;
-  return { start: { offset: start }, end: { offset: end }, text };
+  const text2 = fix?.text;
+  if (start === null || end === null || end < start || typeof text2 !== "string") return null;
+  return { start: { offset: start }, end: { offset: end }, text: text2 };
 }
 function fromEslint(results, docs) {
   const findings = [];
@@ -6869,12 +6942,12 @@ function patchFix(source, path4, edits) {
 }
 function sarifText(message, rule) {
   if (message === null) return null;
-  let text = str3(message.text) ?? str3(message.markdown);
+  let text2 = str3(message.text) ?? str3(message.markdown);
   const id = str3(message.id);
-  if (text === null && id !== null) text = str3(fieldsOf(fieldsOf(rule?.messageStrings)?.[id])?.text);
-  if (text === null) return null;
+  if (text2 === null && id !== null) text2 = str3(fieldsOf(fieldsOf(rule?.messageStrings)?.[id])?.text);
+  if (text2 === null) return null;
   const args = listOf(message.arguments);
-  return text.replace(/\{(\d+)\}/g, (whole, index) => str3(args[Number(index)]) ?? whole).replace(/\[([^\]]+)\]\(\d+\)/g, "$1");
+  return text2.replace(/\{(\d+)\}/g, (whole, index) => str3(args[Number(index)]) ?? whole).replace(/\[([^\]]+)\]\(\d+\)/g, "$1");
 }
 function sarifUri(location2, run) {
   if (location2 === null) return null;
@@ -6891,11 +6964,11 @@ function sarifUri(location2, run) {
   }
   return reportPath(uri.startsWith("file://") ? uri : safeDecode(uri));
 }
-function safeDecode(text) {
+function safeDecode(text2) {
   try {
-    return decodeURIComponent(text);
+    return decodeURIComponent(text2);
   } catch {
-    return text;
+    return text2;
   }
 }
 function sarifRange(region) {
@@ -6953,9 +7026,9 @@ function fromSarif(log) {
       const ruleId = str3(result.ruleId) ?? str3(fieldsOf(result.rule)?.id);
       const ruleIndex = count(result.ruleIndex) ?? count(fieldsOf(result.rule)?.index);
       const rule = (ruleId === null ? null : byId.get(ruleId)) ?? (ruleIndex === null ? null : rules[ruleIndex]) ?? null;
-      const text = sarifText(fieldsOf(result.message), rule);
+      const text2 = sarifText(fieldsOf(result.message), rule);
       const shortDescription = str3(fieldsOf(rule?.shortDescription)?.text);
-      const fullTitle = text ?? shortDescription ?? ruleId;
+      const fullTitle = text2 ?? shortDescription ?? ruleId;
       if (fullTitle === null) continue;
       const [titleLine, ...rest] = fullTitle.trim().split("\n");
       const scoreText = str3(fieldsOf(result.properties)?.["security-severity"]) ?? str3(fieldsOf(rule?.properties)?.["security-severity"]);
@@ -6996,11 +7069,11 @@ function fromSarif(log) {
 var TSC_LOCATED = /^(.+?)(?:\((\d+),(\d+)\): | ?:(\d+):(\d+) - )(error|warning|message) (TS\d+): ?(.*)$/;
 var TSC_GLOBAL = /^(error|warning|message) (TS\d+): ?(.*)$/;
 var TSC_NOISE = /^\s*\d+\s{2,}|^\s*~+\s*$|^Found \d+ errors?\b|^\s*$/;
-function isTscText(text) {
-  if (text.trim() === "") return true;
-  return plainLines(text).some((line) => TSC_LOCATED.test(line) || TSC_GLOBAL.test(line));
+function isTscText(text2) {
+  if (text2.trim() === "") return true;
+  return plainLines(text2).some((line) => TSC_LOCATED.test(line) || TSC_GLOBAL.test(line));
 }
-function fromTsc(text) {
+function fromTsc(text2) {
   const findings = [];
   let current = null;
   const flush = () => {
@@ -7009,7 +7082,7 @@ function fromTsc(text) {
     findings.push(detail === "" ? current.finding : { ...current.finding, detail, detailIsText: true });
     current = null;
   };
-  for (const line of plainLines(text)) {
+  for (const line of plainLines(text2)) {
     const located = TSC_LOCATED.exec(line);
     const global = located === null ? TSC_GLOBAL.exec(line) : null;
     if (located !== null) {
@@ -7200,8 +7273,8 @@ function textList(value) {
   const items = typeof value === "string" ? [value] : listOf(value);
   return items.flatMap((item) => {
     const fields2 = fieldsOf(item);
-    const text = fields2 === null ? str3(item) : str3(fields2.path) ?? str3(fields2.file) ?? str3(fields2.url) ?? str3(fields2.text) ?? str3(fields2.description) ?? str3(fields2.name);
-    return text === null ? [] : [text.trim()];
+    const text2 = fields2 === null ? str3(item) : str3(fields2.path) ?? str3(fields2.file) ?? str3(fields2.url) ?? str3(fields2.text) ?? str3(fields2.description) ?? str3(fields2.name);
+    return text2 === null ? [] : [text2.trim()];
   });
 }
 function reviewOf(object2) {
@@ -7255,9 +7328,9 @@ function verdictHeadline(report) {
   const counts = countSeverities(open3);
   const awaiting = report.findings.filter((item) => item.status === "fixed").length;
   const openText = open3.length === 0 ? "nothing open" : `${SEVERITIES.filter((severity) => counts[severity] > 0).map((severity) => severityCount(severity, report.scale, counts[severity])).join(", ")} open`;
-  const text = `${label5}: ${openText}${awaiting === 0 ? "" : ` \xB7 ${awaiting} awaiting confirmation`}`;
+  const text2 = `${label5}: ${openText}${awaiting === 0 ? "" : ` \xB7 ${awaiting} awaiting confirmation`}`;
   const tone2 = counts.critical + counts.high > 0 ? "bad" : open3.length + awaiting > 0 ? "warn" : "good";
-  return { text, tone: tone2 };
+  return { text: text2, tone: tone2 };
 }
 function statusSentence(item) {
   const revision = item.revision === null ? "" : ` in ${item.revision}`;
@@ -7372,8 +7445,8 @@ function editsPatch(source, path4, edits) {
 }
 
 // shared/core/dependencies.ts
-function parseVersion(text) {
-  const match = /^\s*[v=]?(\d+(?:\.\d+)*)(?:[-.]?([0-9a-z][0-9a-z.-]*))?(?:\+[0-9a-z.-]+)?\s*$/i.exec(text);
+function parseVersion(text2) {
+  const match = /^\s*[v=]?(\d+(?:\.\d+)*)(?:[-.]?([0-9a-z][0-9a-z.-]*))?(?:\+[0-9a-z.-]+)?\s*$/i.exec(text2);
   if (match === null) return null;
   const rest = (match[2] ?? "").toLowerCase();
   return { release: match[1].split(".").map(Number), pre: /^post\d*/.test(rest) ? "" : rest, post: /^post\d*/.test(rest) };
@@ -7415,18 +7488,18 @@ function versionBump(from, to) {
   return x.pre !== y.pre || x.post !== y.post ? "prerelease" : null;
 }
 function splitChange(from, to) {
-  const text = to.trim();
+  const text2 = to.trim();
   const fields2 = (version2) => version2.match(/[0-9]+|[a-z]+|[^0-9a-z]+/gi) ?? [];
   const x = fields2(from.trim());
-  const y = fields2(text);
+  const y = fields2(text2);
   let same = 0;
   let length = 0;
   for (let index = 0; index < y.length; index++) {
-    if (x[index] !== y[index]) return [text.slice(0, same), text.slice(same)];
+    if (x[index] !== y[index]) return [text2.slice(0, same), text2.slice(same)];
     length += y[index].length;
     if (!/[0-9a-z]/i.test(y[index])) same = length;
   }
-  return [text, ""];
+  return [text2, ""];
 }
 var SEVERITIES2 = ["critical", "high", "moderate", "low", "info"];
 var SHAPE_HINT3 = "Dependencies needs npm outdated --json, pnpm outdated --format json, npm audit --json, pip list --outdated --format=json, or [{name, current, latest}]";
@@ -7572,9 +7645,9 @@ function fromAdvisories(report) {
     if (patched !== null) entry.patched.add(patched);
     for (const finding2 of Array.isArray(fields2.findings) ? fields2.findings : []) {
       for (const path4 of Array.isArray(fieldsOf2(finding2)?.paths) ? fieldsOf2(finding2).paths : []) {
-        const text = str4(path4);
-        if (text === null) continue;
-        const hops = text.split(">").filter((hop2) => hop2 !== "" && hop2 !== ".");
+        const text2 = str4(path4);
+        if (text2 === null) continue;
+        const hops = text2.split(">").filter((hop2) => hop2 !== "" && hop2 !== ".");
         if (hops.length <= 1) entry.direct = true;
         else entry.paths.add(hops.slice(0, -1).join(" \u203A "));
       }
@@ -7599,8 +7672,8 @@ function fromAdvisories(report) {
   return { vulnerable, severities: severityTotals(fieldsOf2(metadata2?.vulnerabilities)), scanned: scannedCount(metadata2) };
 }
 function webLink(value) {
-  const text = str4(value);
-  return text !== null && /^https?:\/\/\S+$/i.test(text) ? text : null;
+  const text2 = str4(value);
+  return text2 !== null && /^https?:\/\/\S+$/i.test(text2) ? text2 : null;
 }
 function severityTotals(fields2) {
   if (fields2 === null) return null;
@@ -7731,13 +7804,13 @@ function str5(value) {
   return null;
 }
 function webUrl(value) {
-  const text = str5(value);
-  return text !== null && /^https?:\/\/\S+$/i.test(text) ? text : null;
+  const text2 = str5(value);
+  return text2 !== null && /^https?:\/\/\S+$/i.test(text2) ? text2 : null;
 }
 function timestamp(value) {
-  const text = str5(value);
-  if (text === null) return null;
-  const ms = Date.parse(text);
+  const text2 = str5(value);
+  if (text2 === null) return null;
+  const ms = Date.parse(text2);
   return Number.isFinite(ms) && ms > 0 ? ms : null;
 }
 var STATUS_WORDS3 = {
@@ -7829,24 +7902,24 @@ function matrixPrefix(names) {
 function parseDuration(value) {
   if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? value * 1e3 : null;
   if (typeof value !== "string") return null;
-  const text = value.trim().toLowerCase();
-  if (text === "") return null;
-  const clock2 = /^(?:(\d+):)?(\d{1,2}):(\d{2})(?:\.(\d+))?$/.exec(text);
+  const text2 = value.trim().toLowerCase();
+  if (text2 === "") return null;
+  const clock2 = /^(?:(\d+):)?(\d{1,2}):(\d{2})(?:\.(\d+))?$/.exec(text2);
   if (clock2 !== null) {
     const [, h, m, s] = clock2;
     return ((Number(h ?? 0) * 60 + Number(m)) * 60 + Number(s)) * 1e3;
   }
-  if (/^\d+(\.\d+)?$/.test(text)) return Number(text) * 1e3;
+  if (/^\d+(\.\d+)?$/.test(text2)) return Number(text2) * 1e3;
   const unit = /(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)\b/g;
   let total2 = 0;
   let matched = "";
-  for (const match of text.matchAll(unit)) {
+  for (const match of text2.matchAll(unit)) {
     const amount = Number(match[1]);
     const word = match[2];
     total2 += word.startsWith("ms") || word.startsWith("milli") ? amount : word.startsWith("s") ? amount * 1e3 : word.startsWith("m") ? amount * 6e4 : amount * 36e5;
     matched += match[0];
   }
-  return matched !== "" && matched.replace(/\s/g, "").length === text.replace(/[\s,]/g, "").length ? total2 : null;
+  return matched !== "" && matched.replace(/\s/g, "").length === text2.replace(/[\s,]/g, "").length ? total2 : null;
 }
 function formatElapsed(ms) {
   if (!(ms > 0)) return "0s";
@@ -8637,16 +8710,16 @@ function lastMessage(output2) {
   if (trimmed.length <= MESSAGE_CHARS) return { text: trimmed, truncated: false };
   const cut = trimmed.slice(0, MESSAGE_CHARS);
   const space = Math.max(cut.lastIndexOf(" "), cut.lastIndexOf("\n"));
-  let text = (space > MESSAGE_CHARS * 0.8 ? cut.slice(0, space) : cut).trimEnd();
-  if ((text.match(/^\s*(?:```|~~~)/gm) ?? []).length % 2 === 1) text += "\n```";
-  return { text, truncated: true };
+  let text2 = (space > MESSAGE_CHARS * 0.8 ? cut.slice(0, space) : cut).trimEnd();
+  if ((text2.match(/^\s*(?:```|~~~)/gm) ?? []).length % 2 === 1) text2 += "\n```";
+  return { text: text2, truncated: true };
 }
 function previewText(markdown) {
-  const text = markdown.replace(/^\s*(```|~~~)[^\n]*\n[\s\S]*?(?:^\s*\1\s*$|(?![\s\S]))/gm, " ").replace(/!\[[^\]]*\]\([^)]*\)/g, " ").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/<\/?[a-z][^>]*>/gi, " ").replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+[.)]\s+)/gm, "").replace(/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/gm, " ").replace(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/gm, " ").replace(/\|/g, " ").replace(/(\*\*|__)(.+?)\1/g, "$2").replace(/(^|[^\w*])[*_]([^*_\n]+)[*_](?![\w*])/g, "$1$2").replace(/~~(.+?)~~/g, "$1").replace(/`+([^`]*)`+/g, "$1").replace(/\s+/g, " ").trim();
-  return clip(text, PREVIEW_CHARS);
+  const text2 = markdown.replace(/^\s*(```|~~~)[^\n]*\n[\s\S]*?(?:^\s*\1\s*$|(?![\s\S]))/gm, " ").replace(/!\[[^\]]*\]\([^)]*\)/g, " ").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/<\/?[a-z][^>]*>/gi, " ").replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+[.)]\s+)/gm, "").replace(/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/gm, " ").replace(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/gm, " ").replace(/\|/g, " ").replace(/(\*\*|__)(.+?)\1/g, "$2").replace(/(^|[^\w*])[*_]([^*_\n]+)[*_](?![\w*])/g, "$1$2").replace(/~~(.+?)~~/g, "$1").replace(/`+([^`]*)`+/g, "$1").replace(/\s+/g, " ").trim();
+  return clip(text2, PREVIEW_CHARS);
 }
-function clip(text, max) {
-  return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}\u2026`;
+function clip(text2, max) {
+  return text2.length <= max ? text2 : `${text2.slice(0, max - 1).trimEnd()}\u2026`;
 }
 function workersLabel(count2) {
   return `${count2} running worker${count2 === 1 ? "" : "s"}`;
@@ -8876,10 +8949,10 @@ function formatDuration(ms) {
 }
 var ESCAPE = /(?:\x1b\[|\x9b)([0-?]*)[ -/]*([@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[@-Z\\-_]?/g;
 var BASIC = ["dim", "red", "green", "yellow", "blue", "magenta", "cyan", null];
-function stripAnsi(text) {
-  return text.includes("\x1B") || text.includes("\x9B") ? text.replace(ESCAPE, "") : text;
+function stripAnsi(text2) {
+  return text2.includes("\x1B") || text2.includes("\x9B") ? text2.replace(ESCAPE, "") : text2;
 }
-function ansiSegments(text) {
+function ansiSegments(text2) {
   const segments = [];
   let color = null;
   let bold = false;
@@ -8888,7 +8961,7 @@ function ansiSegments(text) {
   let last = 0;
   const push = (end) => {
     if (end > last) {
-      const piece = text.slice(last, end);
+      const piece = text2.slice(last, end);
       const style = { color: color ?? (dim ? "dim" : null), bold, inverse };
       const previous = segments[segments.length - 1];
       if (previous !== void 0 && previous.color === style.color && previous.bold === bold && previous.inverse === inverse) {
@@ -8898,7 +8971,7 @@ function ansiSegments(text) {
       }
     }
   };
-  for (const match of text.matchAll(ESCAPE)) {
+  for (const match of text2.matchAll(ESCAPE)) {
     push(match.index);
     last = match.index + match[0].length;
     if (match[2] !== "m") continue;
@@ -8928,12 +9001,12 @@ function ansiSegments(text) {
       }
     }
   }
-  push(text.length);
+  push(text2.length);
   return segments;
 }
-function ansiLines(text) {
+function ansiLines(text2) {
   const lines = [[]];
-  for (const segment of ansiSegments(text)) {
+  for (const segment of ansiSegments(text2)) {
     const parts = segment.text.split("\n");
     parts.forEach((part, index) => {
       if (index > 0) lines.push([]);
@@ -9005,11 +9078,11 @@ function workspacePath(path4, root) {
   if (target === "" || target.includes("\\") || target.split("/").some((part) => part === "" || part === "." || part === "..")) return null;
   return target;
 }
-function decodeURIComponentSafe(text) {
+function decodeURIComponentSafe(text2) {
   try {
-    return decodeURIComponent(text);
+    return decodeURIComponent(text2);
   } catch {
-    return text;
+    return text2;
   }
 }
 function commonDirectory(paths) {
@@ -9094,33 +9167,33 @@ var LOGCAT_LEVEL = /^(?:\d+\s+\d+\s+)?([VDIWEFA])[/ ][^\s:]*(?:\s*\(\s*\d+\))?:/
 var KLOG_LEVEL = /^([IWEF])\d{4} \d{2}:\d{2}:\d{2}\.\d+/;
 var ERROR_START = /^(?:Uncaught\s+)?(?:[\w$.]*(?:Error|Exception)(?:\s\[[\w-]+\])?(?::\s|$)|Traceback \(most recent call last\):|panic: |FAIL\b|FAILED\b|npm (?:ERR!|error)\s|\s*[×✗✕✘❌]\s)/;
 var WARN_START = /^(?:npm (?:WARN|warn)\s|\s*⚠\s|(?:\(node:\d+\) )?\[?[\w]*Warning\]?:\s)/;
-function textLevel(text) {
-  const json2 = text.trimStart().startsWith("{") ? JSON_LEVEL.exec(text) : null;
+function textLevel(text2) {
+  const json2 = text2.trimStart().startsWith("{") ? JSON_LEVEL.exec(text2) : null;
   if (json2 !== null) return levelOf(json2[1]);
-  const logfmt = LOGFMT_LEVEL.exec(text);
+  const logfmt = LOGFMT_LEVEL.exec(text2);
   if (logfmt !== null) return levelOf(logfmt[2]);
-  const syslog = /^<(\d{1,3})>/.exec(text);
+  const syslog = /^<(\d{1,3})>/.exec(text2);
   if (syslog !== null) return levelOf(Number(syslog[1]) % 8);
-  const klog = KLOG_LEVEL.exec(text);
+  const klog = KLOG_LEVEL.exec(text2);
   if (klog !== null) return LEVEL_WORDS[klog[1].toLowerCase()];
-  const logcat = LOGCAT_LEVEL.exec(text);
+  const logcat = LOGCAT_LEVEL.exec(text2);
   if (logcat !== null) return LEVEL_WORDS[logcat[1].toLowerCase()];
-  if (ERROR_START.test(text)) return "error";
-  if (WARN_START.test(text)) return "warn";
-  const head = text.slice(0, 64);
+  if (ERROR_START.test(text2)) return "error";
+  if (WARN_START.test(text2)) return "warn";
+  const head = text2.slice(0, 64);
   const bracket = BRACKET_LEVEL.exec(head);
   if (bracket !== null && (bracket[1].length > 1 || /[A-Z]/.test(bracket[1]))) return levelOf(bracket[1]);
   const upper = UPPER_LEVEL.exec(head);
   if (upper !== null) return levelOf(upper[1]);
-  const compiler = COMPILER_LEVEL.exec(text);
+  const compiler = COMPILER_LEVEL.exec(text2);
   if (compiler !== null) return compiler[1] === "warning" ? "warn" : "error";
-  const leading = /^(Error|Fatal|Panic|Warning|Warn|Info|Debug|Trace)\b:?\s/.exec(text);
+  const leading = /^(Error|Fatal|Panic|Warning|Warn|Info|Debug|Trace)\b:?\s/.exec(text2);
   if (leading !== null) return levelOf(leading[1]);
   return null;
 }
 var STAMP = /^\[?(?:\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2}|\sUTC)?|\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2}(?:[.,]\d{1,9})?|[A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2}(?:\.\d+)?|\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}|\d{2}:\d{2}:\d{2}(?:[.,]\d{1,9})?)\]?(?=\s|$)/;
-function stampLength(text) {
-  return STAMP.exec(text)?.[0].length ?? 0;
+function stampLength(text2) {
+  return STAMP.exec(text2)?.[0].length ?? 0;
 }
 var LINKS = new RegExp(
   [
@@ -9133,9 +9206,9 @@ var LINKS = new RegExp(
   ].join("|"),
   "g"
 );
-function findLinks(text) {
+function findLinks(text2) {
   const links = [];
-  for (const match of text.matchAll(LINKS)) {
+  for (const match of text2.matchAll(LINKS)) {
     const group = match[1] !== void 0 ? 1 : match[4] !== void 0 ? 4 : 7;
     const line = Number(match[group + 1]);
     if (!Number.isSafeInteger(line) || line < 1) continue;
@@ -9239,11 +9312,11 @@ function fromRecords(items) {
     const [head, ...wrapped] = body.replace(/\s+$/, "").split("\n");
     const prefix = stamp === "" ? "" : `${stamp} `;
     const tail = fields2.length === 0 ? "" : `${head === "" ? "" : "  "}${fields2.join(" ")}`;
-    const text = `${prefix}${head}${tail}`.replace(CONTROL, "");
+    const text2 = `${prefix}${head}${tail}`.replace(CONTROL, "");
     const quiet = [];
     if (stamp !== "") quiet.push([0, stamp.length]);
-    if (tail !== "") quiet.push([text.length - tail.length, text.length]);
-    lines.push(makeLine(lines.length + 1, text, null, level, false, quiet, stamp.length));
+    if (tail !== "") quiet.push([text2.length - tail.length, text2.length]);
+    lines.push(makeLine(lines.length + 1, text2, null, level, false, quiet, stamp.length));
     for (const extra of [...wrapped, ...continuation]) {
       const plain2 = extra.replace(CONTROL, "");
       lines.push(makeLine(lines.length + 1, plain2, null, level, true, [], 0));
@@ -9259,8 +9332,8 @@ function formatStamp(ms, oneDay) {
   const clock2 = `${pad(date5.getUTCHours())}:${pad(date5.getUTCMinutes())}:${pad(date5.getUTCSeconds())}.${pad(date5.getUTCMilliseconds(), 3)}`;
   return oneDay ? clock2 : `${date5.toISOString().slice(0, 10)} ${clock2}`;
 }
-function makeLine(number4, text, segments, level, continued, quiet, stamp) {
-  return { number: number4, text, segments, level, continued, quiet, stamp, links: findLinks(text) };
+function makeLine(number4, text2, segments, level, continued, quiet, stamp) {
+  return { number: number4, text: text2, segments, level, continued, quiet, stamp, links: findLinks(text2) };
 }
 function lastDraw(line) {
   const trimmed = line.endsWith("\r") ? line.slice(0, -1) : line;
@@ -9303,14 +9376,14 @@ function fromText(input2) {
     }
   }
   const stamps = texts.map(stampLength);
-  const own2 = texts.map((text, index) => text.trim() === "" ? null : textLevel(text.slice(stamps[index]).trimStart()));
-  const filled = texts.filter((text) => text.trim() !== "").length;
+  const own2 = texts.map((text2, index) => text2.trim() === "" ? null : textLevel(text2.slice(stamps[index]).trimStart()));
+  const filled = texts.filter((text2) => text2.trim() !== "").length;
   const timestamped = filled > 0 && stamps.filter((stamp) => stamp > 0).length >= filled * 0.5;
   const leveled = !timestamped && filled > 0 && own2.filter((level) => level !== null).length >= filled * 0.5;
   const counts = emptyCounts2();
   const lines = [];
   let entryLevel = null;
-  texts.forEach((text, index) => {
+  texts.forEach((text2, index) => {
     const stamp = stamps[index];
     const continued = lines.length > 0 && (timestamped ? stamp === 0 : leveled && own2[index] === null);
     let level;
@@ -9320,7 +9393,7 @@ function fromText(input2) {
       if (level !== null) counts[level]++;
       entryLevel = level;
     }
-    lines.push(makeLine(index + 1, text, styled === null ? null : segments[index], level, continued, stamp > 0 ? [[0, stamp]] : [], stamp));
+    lines.push(makeLine(index + 1, text2, styled === null ? null : segments[index], level, continued, stamp > 0 ? [[0, stamp]] : [], stamp));
   });
   return { lines, format: "text", counts, context: [], dropped, utc: false };
 }
@@ -9350,8 +9423,8 @@ function section(header, relation, depth, indent = 0) {
   const { type, message } = splitHeader(header);
   return { type, message, frames: [], omitted: 0, fields: [], relation, depth, indent, braces: false };
 }
-function splitHeader(text) {
-  const trimmed = text.trim();
+function splitHeader(text2) {
+  const trimmed = text2.trim();
   const match = /^((?:[A-Za-z_$][\w$]*[.:/]{1,2})*[A-Za-z_$][\w$]*(?: ?\[[\w-]+\])?)(?::(?:\s+|$)([\s\S]*))?$/.exec(trimmed);
   if (match !== null && (match[2] !== void 0 || /(?:Error|Exception|Throwable|Panic|Warning|Interrupt|Exit)$/.test(match[1]))) {
     return { type: match[1], message: (match[2] ?? "").trim() };
@@ -9362,8 +9435,8 @@ function appendMessage(target, line) {
   target.message = target.message === "" ? line : `${target.message}
 ${line}`;
 }
-function frame(text, fn, location2, app, source = null) {
-  return { text: text.trim(), fn: fn === null || fn.trim() === "" ? null : fn.trim(), location: location2, app, source };
+function frame(text2, fn, location2, app, source = null) {
+  return { text: text2.trim(), fn: fn === null || fn.trim() === "" ? null : fn.trim(), location: location2, app, source };
 }
 function readTrace2(value) {
   if (value !== void 0 && value !== null && typeof value === "object" && !Array.isArray(value)) {
@@ -9372,14 +9445,14 @@ function readTrace2(value) {
     if (parsed === null) return { ok: false, error: SHAPE_HINT7 };
     return { ok: true, trace: finish(parsed.parsed, parsed.raw) };
   }
-  const text = Array.isArray(value) ? value.every((line) => typeof line === "string") ? value.join("\n") : null : typeof value === "string" ? value : null;
-  if (text === null) return { ok: false, error: SHAPE_HINT7 };
-  const raw = clean(text);
+  const text2 = Array.isArray(value) ? value.every((line) => typeof line === "string") ? value.join("\n") : null : typeof value === "string" ? value : null;
+  if (text2 === null) return { ok: false, error: SHAPE_HINT7 };
+  const raw = clean(text2);
   if (raw === "") return { ok: false, error: "The trace is empty" };
   return { ok: true, trace: finish(parse2(raw), raw) };
 }
-function clean(text) {
-  return stripAnsi(text).replace(/\r\n?/g, "\n").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+function clean(text2) {
+  return stripAnsi(text2).replace(/\r\n?/g, "\n").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
 }
 function finish(parsed, raw) {
   const sections = parsed.sections.filter((s, index) => index === 0 || s.type !== "" || s.message !== "" || s.frames.length > 0).map(({ type, message, frames, omitted, fields: fields2, relation, depth }) => ({ type, message, frames, omitted, fields: fields2, relation, depth }));
@@ -9400,20 +9473,20 @@ function fromObject(record5, relation, depth, level) {
   const stack = fieldText(field(record5, ["stack", "stacktrace", "traceback", "backtrace"]));
   if (name2 === "" && message === "" && stack === null) return null;
   const header = name2 === "" ? message : message === "" ? name2 : `${name2}: ${message}`;
-  let text = clean(stack ?? header);
+  let text2 = clean(stack ?? header);
   if (stack !== null) {
-    const first3 = text.split("\n", 1)[0].trim();
-    const framesOnly = first3 === "" || stackFrame(first3) !== null || /^at\s|@/.test(first3) || /^\s/.test(text);
-    if (framesOnly && header !== "" && !(message !== "" && first3.includes(message.split("\n", 1)[0]))) text = `${header}
-${text}`;
+    const first3 = text2.split("\n", 1)[0].trim();
+    const framesOnly = first3 === "" || stackFrame(first3) !== null || /^at\s|@/.test(first3) || /^\s/.test(text2);
+    if (framesOnly && header !== "" && !(message !== "" && first3.includes(message.split("\n", 1)[0]))) text2 = `${header}
+${text2}`;
   }
-  const parsed = parse2(text);
+  const parsed = parse2(text2);
   const sections = parsed.sections;
   if (sections.length > 0) {
     sections[0].relation = relation;
     for (const each of sections) each.depth += depth;
   }
-  let raw = text;
+  let raw = text2;
   if (level < 8) {
     const cause = field(record5, ["cause"]);
     if (cause !== void 0 && isPlainObject(cause)) {
@@ -9446,23 +9519,23 @@ var DOTNET = /^\s*at \S.*\) in \S.*:line \d+\s*$|^\s*---> \S|^Unhandled exceptio
 var JAVA = /^\s*at [\w$.<>/-]+\((?:[\w$.-]+\.(?:java|kt|kts|scala|groovy|clj)(?::\d+)?|Native Method|Unknown Source)\)\s*$/m;
 var RUBY = /^\S+?:\d+:in [`'].*?': [\s\S]*?\([\w:]+\)\s*$|^\s+from \S+?:\d+:in [`']/m;
 var SWIFT = /^\S+?\.swift:\d+: Fatal error: /m;
-function parse2(text) {
-  if (PYTHON.test(text)) return parsePython(text);
-  if (GO.test(text) && /\.go:\d+/.test(text)) return parseGo(text);
-  if (RUST.test(text)) return parseRust(text);
-  if (DOTNET.test(text)) return parseDotnet(text);
-  if (JAVA.test(text)) return parseJava(text);
-  if (RUBY.test(text)) return parseRuby(text);
-  if (SWIFT.test(text)) return parseSwift(text);
-  return parseJavaScript(text);
+function parse2(text2) {
+  if (PYTHON.test(text2)) return parsePython(text2);
+  if (GO.test(text2) && /\.go:\d+/.test(text2)) return parseGo(text2);
+  if (RUST.test(text2)) return parseRust(text2);
+  if (DOTNET.test(text2)) return parseDotnet(text2);
+  if (JAVA.test(text2)) return parseJava(text2);
+  if (RUBY.test(text2)) return parseRuby(text2);
+  if (SWIFT.test(text2)) return parseSwift(text2);
+  return parseJavaScript(text2);
 }
 var V8_FRAME = /^at\s+(?:(.+?)\s+\((.*)\)|(.+))$/;
 var AT_SIGN_FRAME = /^([^\s@]*)@(\S.*?)$/;
 var RUNTIME_NOTE = /^(?:Node\.js|Deno|Bun) v\d[\w.-]*$/;
 var OMITTED = /^\.\.\. (\d+) lines? matching cause stack trace \.\.\.$/;
 var PROPERTY = /^((?:[\w$]+|'[^']*'|"[^"]*"|\[[\w$.]+\])):\s(.*?),?$/;
-function parseJavaScript(text) {
-  const lines = text.split("\n");
+function parseJavaScript(text2) {
+  const lines = text2.split("\n");
   const sections = [];
   const notes = [];
   const lists = [];
@@ -9569,16 +9642,16 @@ function parseJavaScript(text) {
     if (location2 !== null) target.frames.push(frame(trimmed, null, location2, location2.app));
   }
   const hasV8 = sections.some((s) => s.frames.some((f) => f.text.startsWith("at ")));
-  return { language: browser || hasV8 ? "javascript" : "text", sections: sections.length > 0 ? sections : [section(text, null, 0)], notes, reversed: false };
+  return { language: browser || hasV8 ? "javascript" : "text", sections: sections.length > 0 ? sections : [section(text2, null, 0)], notes, reversed: false };
 }
 var PYTHON_FRAME = /^(\s*)File "([^"]+)", line (\d+)(?:, in (.+))?$/;
 var PYTHON_CHAIN = {
   "The above exception was the direct cause of the following exception:": "cause",
   "During handling of the above exception, another exception occurred:": "context"
 };
-function parsePython(text) {
+function parsePython(text2) {
   const chunks = [{ lines: [], joined: null }];
-  for (const line of text.split("\n")) {
+  for (const line of text2.split("\n")) {
     const relation = PYTHON_CHAIN[line.trim()];
     if (relation !== void 0) chunks.push({ lines: [], joined: relation });
     else chunks[chunks.length - 1].lines.push(line);
@@ -9623,8 +9696,8 @@ function parsePython(text) {
   }
   return { language: "python", sections, notes: [], reversed: true };
 }
-function parseGo(text) {
-  const lines = text.split("\n");
+function parseGo(text2) {
+  const lines = text2.split("\n");
   const notes = [];
   const head = lines.findIndex((line) => GO.test(line));
   const match = /^(panic|fatal error): ([\s\S]*)$/.exec(lines[head]);
@@ -9663,8 +9736,8 @@ function parseGo(text) {
 }
 var RUST_HEAD = /^thread '([^']*)'(?: \(\d+\))? panicked at (?:'([\s\S]*?)', )?(\S+?:\d+:\d+):?\s*$/;
 var RUST_RUNTIME = /^(?:<?(?:std|core|alloc|test|tokio|futures)::|<[^>]*\b(?:std|core|alloc)::|__rustc::|rust_begin_unwind|__rust_|_?start$|__libc_start|start_thread|_?main$|<unknown>$)/;
-function parseRust(text) {
-  const lines = text.split("\n");
+function parseRust(text2) {
+  const lines = text2.split("\n");
   const notes = [];
   const head = lines.findIndex((line) => RUST.test(line));
   const match = RUST_HEAD.exec(lines[head]);
@@ -9699,10 +9772,10 @@ function parseRust(text) {
 }
 var DOTNET_FRAME = /^at\s+(.+?)(?:\s+in\s+(.+):line\s+(\d+))?$/;
 var DOTNET_RUNTIME = /^(?:System|Microsoft|Xunit|NUnit|Internal)\./;
-function parseDotnet(text) {
+function parseDotnet(text2) {
   const sections = [];
   const open3 = [];
-  for (const line of text.split("\n")) {
+  for (const line of text2.split("\n")) {
     const trimmed = line.trim();
     if (trimmed === "" || /^--- End of stack trace from previous location/.test(trimmed)) continue;
     if (/^--- End of inner exception stack trace ---$/.test(trimmed)) {
@@ -9733,10 +9806,10 @@ function parseDotnet(text) {
   return { language: "dotnet", sections, notes: [], reversed: false };
 }
 var JVM_AT = /^at\s+([\w$.<>/-]+)\((.*)\)$/;
-function parseJava(text) {
+function parseJava(text2) {
   const sections = [];
   const notes = [];
-  for (const line of text.split("\n")) {
+  for (const line of text2.split("\n")) {
     const trimmed = line.trim();
     if (trimmed === "") continue;
     const tabs = /^\t*/.exec(line)[0].length;
@@ -9773,8 +9846,8 @@ function parseJava(text) {
   return { language: "java", sections, notes, reversed: false };
 }
 var RUBY_FRAME = /^(?:from\s+)?(.+?):(\d+):in [`'](.*?)'(?::\s([\s\S]*))?$/;
-function parseRuby(text) {
-  const lines = text.split("\n");
+function parseRuby(text2) {
+  const lines = text2.split("\n");
   let made = null;
   for (const line of lines) {
     const trimmed = line.trim();
@@ -9796,10 +9869,10 @@ function parseRuby(text) {
   }
   return { language: "ruby", sections: made === null ? [] : [made], notes: [], reversed: false };
 }
-function parseSwift(text) {
+function parseSwift(text2) {
   const sections = [];
   const notes = [];
-  for (const line of text.split("\n")) {
+  for (const line of text2.split("\n")) {
     const match = /^(\S+?\.swift):(\d+): Fatal error: (.*)$/.exec(line.trim());
     if (match === null) {
       if (line.trim() !== "" && sections.length === 0) notes.push(line.trim());
@@ -10211,8 +10284,8 @@ function readBoard(items, columns) {
   const named = Array.isArray(columns) ? [...new Set(columns.map(boardStatus).filter((status) => status !== NO_STATUS))] : [];
   for (const column of Array.isArray(columns) ? columns : []) {
     const status = boardStatus(column);
-    const text = str8(column);
-    if (text !== null && !given.has(status)) given.set(status, text);
+    const text2 = str8(column);
+    if (text2 !== null && !given.has(status)) given.set(status, text2);
   }
   const byStatus = /* @__PURE__ */ new Map();
   for (const card of cards) {
@@ -10650,8 +10723,8 @@ function shortValue(key, value) {
 }
 function factText(value) {
   if (typeof value === "boolean") return value ? "yes" : "no";
-  const text = str9(value);
-  if (text !== null) return text;
+  const text2 = str9(value);
+  if (text2 !== null) return text2;
   if (value === void 0 || value === null || typeof value !== "object") return null;
   try {
     return JSON.stringify(value);
@@ -10684,13 +10757,13 @@ function rawFacts(value) {
   const seen = /* @__PURE__ */ new Set();
   for (const [given, raw] of pairs2) {
     if (out.length >= MAX_FACTS) break;
-    const text = factText(raw);
-    if (text === null) continue;
+    const text2 = factText(raw);
+    if (text2 === null) continue;
     const alias = KEY_ALIASES[given.toLowerCase().replace(/[\s_.-]+/g, "")];
     const key = alias ?? given.trim();
     if (key === "" || seen.has(key)) continue;
     seen.add(key);
-    out.push({ key, label: alias === void 0 ? key : KEY_LABEL[key] ?? key, value: text });
+    out.push({ key, label: alias === void 0 ? key : KEY_LABEL[key] ?? key, value: text2 });
   }
   const rank2 = (key) => {
     const index = KEY_ORDER.indexOf(key);
@@ -10700,19 +10773,19 @@ function rawFacts(value) {
 }
 var IMAGE_EXTENSION2 = /\.(png|jpe?g|gif|webp|avif|heic)(\?.*)?$/i;
 function evidenceOf(raw, label5 = null) {
-  const text = raw.trim();
-  if (/^https?:\/\/\S+$/i.test(text)) {
-    return IMAGE_EXTENSION2.test(text) && /^https:/i.test(text) ? { kind: "image", src: text, label: label5 } : { kind: "url", url: text, label: label5 };
+  const text2 = raw.trim();
+  if (/^https?:\/\/\S+$/i.test(text2)) {
+    return IMAGE_EXTENSION2.test(text2) && /^https:/i.test(text2) ? { kind: "image", src: text2, label: label5 } : { kind: "url", url: text2, label: label5 };
   }
-  const pathLike = !/\s/.test(text) && (/^(\/|\.{1,2}\/|~\/|\$[A-Z_]+)/.test(text) || text.includes("/") || /\.[a-z0-9]{1,6}(:\d+)?$/i.test(text));
+  const pathLike = !/\s/.test(text2) && (/^(\/|\.{1,2}\/|~\/|\$[A-Z_]+)/.test(text2) || text2.includes("/") || /\.[a-z0-9]{1,6}(:\d+)?$/i.test(text2));
   if (pathLike) {
-    const located = /^(.*?):(\d+)(?::\d+)?$/.exec(text);
-    const path4 = located === null ? text : located[1];
+    const located = /^(.*?):(\d+)(?::\d+)?$/.exec(text2);
+    const path4 = located === null ? text2 : located[1];
     const line = located === null ? null : Number(located[2]);
     if (IMAGE_EXTENSION2.test(path4)) return { kind: "image", src: path4, label: label5 };
     return { kind: "file", path: path4, line, label: label5 };
   }
-  return { kind: "text", text, label: label5 };
+  return { kind: "text", text: text2, label: label5 };
 }
 function evidenceItem(value) {
   if (typeof value === "string") return value.trim() === "" ? null : evidenceOf(value);
@@ -10733,8 +10806,8 @@ function evidenceItem(value) {
     if (read.kind === "file") return { ...read, line: line ?? read.line };
     return read;
   }
-  const text = str9(fields2.text ?? fields2.note ?? fields2.output ?? fields2.message);
-  return text === null ? null : { kind: "text", text, label: label5 };
+  const text2 = str9(fields2.text ?? fields2.note ?? fields2.output ?? fields2.message);
+  return text2 === null ? null : { kind: "text", text: text2, label: label5 };
 }
 function evidenceList(fields2) {
   const out = [];
@@ -11045,12 +11118,12 @@ function blocks(nodes, row) {
     } else if (node2.type === previous && (node2.type === "Button" || row && node2.type === "Metric")) {
       out[out.length - 1] += ` \xB7 ${node2.type === "Button" ? buttonLabel(node2) : block(node2)}`;
     } else {
-      const text = block(node2);
-      if (icon !== "" && text !== "" && !text.includes("\n") && !/^[|>#-]/.test(text)) {
-        out.push(`${icon} ${text}`);
+      const text2 = block(node2);
+      if (icon !== "" && text2 !== "" && !text2.includes("\n") && !/^[|>#-]/.test(text2)) {
+        out.push(`${icon} ${text2}`);
       } else {
         if (icon !== "") out.push(icon);
-        out.push(text);
+        out.push(text2);
       }
       icon = "";
     }
@@ -11095,8 +11168,8 @@ function field2(node2) {
   const label5 = inline(node2.props.label) || name2.charAt(0).toUpperCase() + name2.slice(1);
   return { label: label5, value: hasKind(binding, "binding") ? binding.value : null };
 }
-function labelled(label5, text) {
-  return label5 === "" ? text : `${label5}: ${text}`;
+function labelled(label5, text2) {
+  return label5 === "" ? text2 : `${label5}: ${text2}`;
 }
 function finite2(value) {
   return typeof value === "number" && Number.isFinite(value);
@@ -11232,6 +11305,11 @@ function block(node2) {
       return paragraphs(blocks(children3(props.children), false));
     case "Divider":
       return "---";
+    case "When": {
+      const condition = props.condition;
+      const shown = condition !== null && condition !== void 0 && condition !== false && condition !== 0 && condition !== "";
+      return shown ? paragraphs(blocks(children3(props.children), false)) : "";
+    }
     case "Text":
       return inline(props.text);
     case "Draft": {
@@ -11241,9 +11319,9 @@ function block(node2) {
     }
     case "Callout": {
       const title = inline(props.title);
-      const text = inline(props.text);
+      const text2 = inline(props.text);
       const dot = lookup(TONE_DOTS, inline(props.tone) || "info");
-      const content2 = title === "" ? `${dot} ${text}` : paragraphs([`${dot} **${title}**`, text]);
+      const content2 = title === "" ? `${dot} ${text2}` : paragraphs([`${dot} **${title}**`, text2]);
       return content2.split("\n").map((line) => line === "" ? ">" : `> ${line}`).join("\n");
     }
     case "Icon":
@@ -11401,7 +11479,10 @@ ${fence(props.code, inline(props.language))}` : where;
     case "Checklist": {
       const { label: label5, value } = field2(node2);
       const picked = list2(value);
-      const items = list2(props.options).map((option) => `- [${picked.includes(option) ? "x" : " "}] ${inline(option)}`);
+      const items = (checklistOptions(props.options) ?? []).map((option) => {
+        const detail = option.detail === null ? "" : ` \u2014 ${inline(option.detail)}`;
+        return `- [${picked.includes(option.value) ? "x" : " "}] ${inline(option.label)}${detail}`;
+      });
       return [label5 === "" ? "" : `${label5}:`, ...items].filter((line) => line !== "").join("\n");
     }
     case "ListEditor": {
@@ -11537,6 +11618,10 @@ ${fence(props.code, inline(props.language))}` : where;
       });
       return lines.length === 0 ? "" : ["Sources:", ...lines].join("\n");
     }
+    case "Visual": {
+      const title = inline(props.title).trim();
+      return title === "" ? "[Visual: self-contained HTML]" : `[Visual: ${title}] self-contained HTML`;
+    }
     case "Hotspots": {
       const src = inline(props.image).trim();
       const points = list2(props.points).flatMap((item, index) => {
@@ -11544,9 +11629,9 @@ ${fence(props.code, inline(props.language))}` : where;
         const title = inline(point.title).trim() || `Point ${index + 1}`;
         const body = inline(point.text).trim();
         const marker = `${index + 1}. `;
-        const text = body.replace(/\n(?=[^\n])/g, `
+        const text2 = body.replace(/\n(?=[^\n])/g, `
 ${" ".repeat(marker.length)}`);
-        return [`${marker}**${title}**${body === "" ? "" : ` \u2014 ${text}`}`];
+        return [`${marker}**${title}**${body === "" ? "" : ` \u2014 ${text2}`}`];
       });
       return paragraphs([remoteImage(src, "") ?? (src === "" ? "" : `\u{1F5BC} ${src}`), points.join("\n")]);
     }
@@ -11875,14 +11960,14 @@ function moreLine(shown, total2, noun) {
   return more > 0 ? `_\u2026 and ${more} more ${noun}${more === 1 ? "" : "s"}_` : "";
 }
 function projectMarkdown(node2) {
-  const text = PROJECT_TEXT[node2.type];
-  if (text === void 0) return "";
+  const text2 = PROJECT_TEXT[node2.type];
+  if (text2 === void 0) return "";
   const request = projectRequest(node2);
   if (request === null) return "";
   if (!request.ok) return `_(error: ${request.error})_`;
   const answer = projectAnswers.get(projectRequestKey(request.value));
-  if (answer === void 0) return text.unanswered;
-  if (!answer.ok) return `**${text.title}** \xB7 _${answer.message}_`;
+  if (answer === void 0) return text2.unanswered;
+  if (!answer.ok) return `**${text2.title}** \xB7 _${answer.message}_`;
   if ("scope" in answer) return changesMarkdown(answer);
   if ("commits" in answer) {
     const limit = parseCommitLimit(node2.props.limit);
@@ -12148,8 +12233,8 @@ function environmentGit(environment) {
   return [uncommittedLabel(checkout), position, pr];
 }
 var SEVERITY_DOTS = { critical: "\u{1F534}", high: "\u{1F534}", medium: "\u{1F7E0}", low: "\u{1F535}", info: "\u26AA" };
-function escapeProse(text) {
-  return text.split(/(`[^`\n]*`)/).map((part, index) => index % 2 === 1 ? part : part.replace(/[*_[\]\\<>]/g, "\\$&")).join("");
+function escapeProse(text2) {
+  return text2.split(/(`[^`\n]*`)/).map((part, index) => index % 2 === 1 ? part : part.replace(/[*_[\]\\<>]/g, "\\$&")).join("");
 }
 function findingsMarkdown(items, title) {
   const read = readFindings(items);
@@ -12438,7 +12523,7 @@ function stackTraceMarkdown(value, title) {
     if (rows.length > TRACE_FRAMES) lines.push(`  \u2026 ${rows.length - TRACE_FRAMES} more`);
     if (section2.omitted > 0) lines.push(`  \u2026 ${section2.omitted} more as in ${read.trace.language === "java" ? "the error above" : "the cause"}`);
     const body = [...rest, ...rest.length > 0 && lines.length > 0 ? [""] : [], ...lines];
-    const fields2 = section2.fields.map(([key, text]) => `${key} ${text}`).join(" \xB7 ");
+    const fields2 = section2.fields.map(([key, text2]) => `${key} ${text2}`).join(" \xB7 ");
     return paragraphs([fields2 === "" ? head : `${head}  
 ${fields2}`, body.length === 0 ? "" : fence(body.join("\n"), "")]);
   });
@@ -12448,7 +12533,7 @@ function logsMarkdown(value, command, exit) {
   const read = readLogs(value);
   if (!read.ok) return `_(${read.error})_`;
   const { lines, counts, context, utc: utc2 } = read.output;
-  const clip2 = (text) => text.length > LOG_LINE_CHARS ? `${text.slice(0, LOG_LINE_CHARS - 1)}\u2026` : text;
+  const clip2 = (text2) => text2.length > LOG_LINE_CHARS ? `${text2.slice(0, LOG_LINE_CHARS - 1)}\u2026` : text2;
   const nouns = { fatal: "fatal", error: "error", warn: "warning" };
   const facts = [
     command === "" ? "**Output**" : command.includes("`") ? `\`\` $ ${command} \`\`` : `\`$ ${command}\``,
@@ -12457,7 +12542,7 @@ function logsMarkdown(value, command, exit) {
     ...LOG_LEVELS.filter((level) => Object.hasOwn(nouns, level) && counts[level] > 0).map(
       (level) => `${counts[level]} ${nouns[level]}${counts[level] === 1 || level === "fatal" ? "" : "s"}`
     ),
-    ...context.map(([key, text]) => `${key} ${text}`),
+    ...context.map(([key, text2]) => `${key} ${text2}`),
     utc2 ? "times UTC" : ""
   ].filter((fact) => fact !== "");
   if (lines.length === 0) return paragraphs([facts.join(" \xB7 "), "_No output._"]);
@@ -12597,8 +12682,8 @@ function dependenciesMarkdown(value) {
   }
   return paragraphs(parts);
 }
-function plainMarkdown(text) {
-  return text.replace(/[*_`[\]\\<>]/g, "\\$&");
+function plainMarkdown(text2) {
+  return text2.replace(/[*_`[\]\\<>]/g, "\\$&");
 }
 function comparisonConditions(row, shared) {
   const comparability = row.comparability;
@@ -12634,8 +12719,8 @@ function allRunsMarkdown(report) {
         if (run.status !== "ok") return runStatusWord(run);
         if (!Object.hasOwn(run.values, metric.key)) return "\u2014";
         const value = run.values[metric.key];
-        const text = formatAmount(value, metric.unit, 4);
-        return cohort.best[metric.key] === value ? `**${text}** \u2605` : text;
+        const text2 = formatAmount(value, metric.unit, 4);
+        return cohort.best[metric.key] === value ? `**${text2}** \u2605` : text2;
       }),
       ...conditions.length === 0 ? [] : [conditions.flatMap((key) => Object.hasOwn(run.context, key) ? [`${key} ${run.context[key]}`] : []).join(" \xB7 ")],
       ...notes ? [run.note ?? ""] : []
@@ -13267,8 +13352,8 @@ ${source}
   for (const request of program === null ? [] : collectLoads(program)) {
     const loaded = await loadGalleryFile(request.path, { raw: true });
     if (!loaded.ok || typeof loaded.value !== "string") continue;
-    const text = loaded.value.trim();
-    const shown = text.length > DATA_PREVIEW_CHARS ? `${text.slice(0, DATA_PREVIEW_CHARS)}\u2026` : text;
+    const text2 = loaded.value.trim();
+    const shown = text2.length > DATA_PREVIEW_CHARS ? `${text2.slice(0, DATA_PREVIEW_CHARS)}\u2026` : text2;
     parts.push(`"${request.path}" in this example holds:
 ${shown}`);
   }
@@ -14244,10 +14329,10 @@ async function uiMarkdown(spec, load, find, project) {
   const { roots } = evaluate(compiled.program, initialState(compiled.program, data), data);
   return rootsMarkdown(roots, find, project);
 }
-async function renderReplyMarkdown(text, load, find, project) {
-  const lines = text.split("\n");
+async function renderReplyMarkdown(text2, load, find, project) {
+  const lines = text2.split("\n");
   const fences = findFences(lines).filter((fence2) => fence2.language === "ui" || fence2.language === "app");
-  if (fences.length === 0) return text;
+  if (fences.length === 0) return text2;
   const output2 = [];
   let next = 0;
   for (const fence2 of fences) {
@@ -23804,8 +23889,8 @@ function ko_default() {
 }
 
 // node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/lt.js
-var capitalizeFirstCharacter = (text) => {
-  return text.charAt(0).toUpperCase() + text.slice(1);
+var capitalizeFirstCharacter = (text2) => {
+  return text2.charAt(0).toUpperCase() + text2.slice(1);
 };
 function getUnitTypeFromNumber(number4) {
   const abs = Math.abs(number4);
@@ -34292,8 +34377,8 @@ function pickLocation(response) {
 function startsWith(body, bytes, at2 = 0) {
   return body.length >= at2 + bytes.length && bytes.every((byte, index) => body[at2 + index] === byte);
 }
-function ascii(text) {
-  return [...text].map((char) => char.charCodeAt(0));
+function ascii(text2) {
+  return [...text2].map((char) => char.charCodeAt(0));
 }
 var SVG_START = /^(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*(?:<!DOCTYPE[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg[\s>/]/i;
 function sniffImage(body) {
@@ -34765,8 +34850,8 @@ function metaOf(entry) {
   const meta3 = parseJson(Buffer.from(entry.meta, "utf8"));
   return typeof meta3 === "object" && meta3 !== null && !Array.isArray(meta3) ? Object.fromEntries(Object.entries(meta3)) : {};
 }
-function normalize(text) {
-  return text.trim().replace(/\s+/g, " ").toLowerCase();
+function normalize(text2) {
+  return text2.trim().replace(/\s+/g, " ").toLowerCase();
 }
 function createWebLookups(isEnabled, isOnSync) {
   const cache = new WebCache(CACHE_BYTES);
@@ -35023,7 +35108,7 @@ This chat renders \`\`\`ui and \`\`\`app code blocks as live UI, and the user pr
 Write each ui spec as a \`\`\`ui block in your reply, after the answer sentence. If a block has errors, you get one request to fix it after the turn. The render_ui tool is optional: it checks a spec before showing it, so use it when a spec loads files you have not checked; put the answer sentence in its answer field. \`\`\`app blocks stay in the reply.
 Write \`\`\`ui instead of a markdown table, a comparison of options, a plan (dated items on a Calendar, status or effort as Steps), a series of numbers (chart it), a list of changed files or commits (Changes(), Changes(sha), Commits(), PullRequest() read them from DSH), or pasted output: save it to $DSH_THREAD_STORAGE and Load it into its component (Inline UI for code work, above). For a calculation (how much, what if), make the user's numbers sliders and a list of items with amounts an EditableTable, and compute the result live. To let the user pick, give buttons; to ask more than one question, one Form; never a question tool or a numbered list. When you explain how something works (a flow, a request path, a lifecycle), put it in a \`\`\`ui block, even when asked to be brief: a Diagram of the flow, the steps as Steps({title, detail}) instead of a numbered list in prose, and Snippets of the key lines; file:line references go in the step details. When the user asks to see code or where something is, answer with a Snippet of those lines; to see an image file, an Image. The user never sees what your tools read: a file or image you opened is not on their screen, and pasted code drifts. Open the reply with one plain sentence that gives the answer (previews show only text); the UI carries the rest, so never restate it.
 Match the content: a trip, places or a route \u2192 a Map of the stops, beside any day-by-day plan; a physical thing with parts \u2192 Hotspots on its image; a worked solution \u2192 Walkthrough; products or places \u2192 Entity cards in a Grid, the pages you read \u2192 Sources; activity per day \u2192 CalendarHeatmap; shares of a whole \u2192 SegmentedBar; a funnel \u2192 Chart("funnel"); colours \u2192 Swatches; picture options \u2192 OptionCards. Give a Diagram's key nodes details (text or a Snippet) so a click explains them. When the next step is one tap among alternatives, end with FollowUps; when the reader should choose several items (a summary \u2192 next actions), use a Checklist + Form/Button picker instead.
-To let the user choose, make the option row itself the control: Choice for a few short single-select options, Radio for described single-select, Checklist for multi-select (its state starts as []), OptionCards for picture cards. Never write an option-description table or a paragraph and then a separate list of option names to tick \u2014 put each description in the same option object: Checklist($picked, [{value, label, detail, meta?, recommended?, disabled?, reason?}], max: 3). The whole checklist row toggles the option, so no cross-referencing columns. Use a single Form([...], submit: "\u2026") around Checklist fields to send all picks in one message. Do not leave a step-by-step process as bare text: put the stages in Steps, the plan in Plan, the state in Status/Progress, the checklist in Checklist.
+To let the user choose, make the option row itself the control: Choice for a few short single-select options, Radio for described single-select, Checklist for multi-select (its state starts as []), OptionCards for picture cards. Never write an option-description table or a paragraph and then a separate list of option names to tick \u2014 put each description in the same option object: Checklist($picked, [{value, label, detail, meta?, recommended?, disabled?, reason?}], max: 3). The whole checklist row toggles the option, so no cross-referencing columns. Use a single Form([...], submit: "\u2026") around Checklist fields to send all picks in one message. Add \`required: true\` or \`min: N\` to a Checklist when a pick is mandatory \u2014 the Form then shows Answered X / Y, a progress bar, and blocks submit until enough are picked. For conditional fields use When($plan == "Pro", [...]) instead of describing both branches; for a self-contained HTML mini tool inside a Card use Visual(html, title?, height?) (same no-network sandbox as \`\`\`app). Do not leave a step-by-step process as bare text: put the stages in Steps, the plan in Plan, the state in Status/Progress, the checklist in Checklist.
 Wrap each UI in one Card. Examples:
 \`\`\`ui
 $seats = 10
@@ -35380,9 +35465,9 @@ function extractTextFromEvents(events) {
     const msg = ev.data?.message;
     if (!msg) continue;
     const blocks2 = Array.isArray(msg.content) ? msg.content : [];
-    const text = blocks2.filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n").trim();
+    const text2 = blocks2.filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n").trim();
     return {
-      text: text || null,
+      text: text2 || null,
       provider: typeof msg.source?.provider === "string" ? msg.source.provider : null,
       model: typeof msg.source?.model === "string" ? msg.source.model : null
     };
@@ -35832,8 +35917,8 @@ function buildRpcHandlers(server) {
     },
     {
       def: renderMarkdownRpc,
-      handle: ({ agentId, text }) => renderReplyMarkdown(
-        text,
+      handle: ({ agentId, text: text2 }) => renderReplyMarkdown(
+        text2,
         (request) => loadAgentFile(bridge, agentId, request.path, request),
         async (query) => {
           const res = await lookups.search(query);
@@ -36003,10 +36088,10 @@ async function readJsonBody(req) {
     }
     chunks.push(buf);
   }
-  const text = Buffer.concat(chunks).toString("utf8").trim();
-  if (!text) return { ok: false, status: 400, error: "Empty request body." };
+  const text2 = Buffer.concat(chunks).toString("utf8").trim();
+  if (!text2) return { ok: false, status: 400, error: "Empty request body." };
   try {
-    return { ok: true, value: JSON.parse(text) };
+    return { ok: true, value: JSON.parse(text2) };
   } catch {
     return { ok: false, status: 400, error: "Invalid JSON request body." };
   }
@@ -36231,6 +36316,21 @@ function apply(ctx, config2) {
   } catch {
   }
   const repairedKeys = /* @__PURE__ */ new Set();
+  const repairedSameTurn = /* @__PURE__ */ new Set();
+  const repairPromptFor = async (sessionId, events) => {
+    if (!Array.isArray(events) || events.length === 0) return null;
+    const { key, messages } = collectAssistantReply(events);
+    if (!key || messages.length === 0) return null;
+    const hasClosedUiBlock = messages.some(
+      (msg) => findFences(msg.split("\n")).filter((f) => f.language === "ui" && f.closed).length > 0
+    );
+    if (!hasClosedUiBlock) return null;
+    const prompt = await repairRequest(
+      messages,
+      (request) => loadAgentFile(bridge, sessionId, request.path, request)
+    );
+    return prompt ? { key, prompt } : null;
+  };
   try {
     anyCtx.inject(["sessions", "agents"], (scope) => {
       latestAgentsSvc = scope.agents;
@@ -36242,37 +36342,50 @@ function apply(ctx, config2) {
           if (event?.type !== "turn/end") return;
           if (event?.data?.reason?.kind !== "completed") return;
           if (!session?.id || session?.header?.parentSession) return;
-          const events = session.snapshotEvents?.();
-          if (!Array.isArray(events) || events.length === 0) return;
-          const { key, messages } = collectAssistantReply(events);
-          if (!key || messages.length === 0) return;
-          const dedupeKey = `${session.id}:${key}`;
+          const found = await repairPromptFor(session.id, session.snapshotEvents?.());
+          if (!found) return;
+          const dedupeKey = `${session.id}:${found.key}`;
           if (repairedKeys.has(dedupeKey)) return;
-          const hasClosedUiBlock = messages.some(
-            (msg) => findFences(msg.split("\n")).filter((f) => f.language === "ui" && f.closed).length > 0
-          );
-          if (!hasClosedUiBlock) {
-            return;
-          }
-          const prompt = await repairRequest(
-            messages,
-            (request) => loadAgentFile(bridge, session.id, request.path, request)
-          );
-          if (!prompt) return;
           rememberKeyBounded(repairedKeys, dedupeKey, MAX_REPAIRED_KEYS);
           const agent2 = scope.agents?.get?.(session.id);
           if (!agent2 || typeof agent2.followup !== "function") return;
           await agent2.followup({
             id: randomUUID(),
             role: "user",
-            content: [{ type: "text", text: prompt }],
+            content: [{ type: "text", text: found.prompt }],
             source: { kind: "user" }
           });
+        }
+      );
+      const disposeStopping = scope.on?.(
+        "agent/turn-stopping",
+        async (payload) => {
+          const settings = store.read();
+          if (!settings.autoInstructions || !settings.autoRepair) return;
+          const agent2 = payload?.agent;
+          const session = agent2?.session;
+          if (!agent2 || !session?.id || session?.header?.parentSession) return;
+          if (payload?.signal?.aborted) return;
+          const found = await repairPromptFor(session.id, session.snapshotEvents?.());
+          if (!found) return;
+          const turnKey = `${session.id}:${payload?.turn ?? "?"}:${found.key}`;
+          if (repairedSameTurn.has(turnKey)) return;
+          rememberKeyBounded(repairedSameTurn, turnKey, MAX_REPAIRED_KEYS);
+          try {
+            agent2.steer?.({
+              id: randomUUID(),
+              role: "user",
+              content: [{ type: "text", text: found.prompt }],
+              source: { kind: "user" }
+            });
+          } catch {
+          }
         }
       );
       return () => {
         if (latestAgentsSvc === scope.agents) latestAgentsSvc = void 0;
         if (typeof disposeListener === "function") disposeListener();
+        if (typeof disposeStopping === "function") disposeStopping();
       };
     });
   } catch {
@@ -36287,7 +36400,7 @@ function apply(ctx, config2) {
           const s = store.read();
           const instructions = buildFullInstructions(s.webLookups, parseFolders(s.extraFolders));
           const extraPrompt = typeof invocation?.rawInput === "string" ? invocation.rawInput.trim() : "";
-          const text = extraPrompt ? `${GENUI_MARKER}
+          const text2 = extraPrompt ? `${GENUI_MARKER}
 
 ${instructions}
 
@@ -36302,7 +36415,7 @@ Reply briefly to confirm you are ready to answer with \`\`\`ui blocks.`;
           await invocation.agent.followup({
             id: randomUUID(),
             role: "user",
-            content: [{ type: "text", text }],
+            content: [{ type: "text", text: text2 }],
             source: { kind: "user" }
           });
           return {
