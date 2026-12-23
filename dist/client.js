@@ -322474,7 +322474,13 @@ function Mermaid({ props }) {
         },
         accessibilityRole: "image",
         accessibilityLabel: title?.trim() || "Mermaid diagram",
-        children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)("div", { style: { width: "100%", overflowX: "auto" }, dangerouslySetInnerHTML: { __html: svg } })
+        children: /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(
+          "div",
+          {
+            style: { width: "100%", overflowX: "auto", textAlign: "center" },
+            dangerouslySetInnerHTML: { __html: svg }
+          }
+        )
       }
     ) : null,
     error3 !== null || loading2 ? /* @__PURE__ */ (0, import_jsx_runtime11.jsx)(Text, { selectable: true, style: { color: theme42.colors.foregroundMuted, fontFamily: "monospace", fontSize: 11.5 }, children: normalized.source }) : null

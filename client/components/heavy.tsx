@@ -194,7 +194,12 @@ export function Mermaid({ props }: { props: Props }) {
           accessibilityRole="image"
           accessibilityLabel={title?.trim() || "Mermaid diagram"}
         >
-          <div style={{ width: "100%", overflowX: "auto" }} dangerouslySetInnerHTML={{ __html: svg }} />
+          {/* Mermaid sizes the SVG to its own max-width; center it instead of
+              leaving a small state diagram pinned to the left of the panel. */}
+          <div
+            style={{ width: "100%", overflowX: "auto", textAlign: "center" }}
+            dangerouslySetInnerHTML={{ __html: svg }}
+          />
         </View>
       ) : null}
       {(error !== null || loading) ? (

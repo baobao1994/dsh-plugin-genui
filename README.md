@@ -99,7 +99,7 @@ Card("总结：接下来先做哪些？", [Form([
 轻量的 `Chart` / `Diagram` 保留不变；要完整图表或更多图类型时按需用这四个组件（引擎在浏览器里动态 `import()`）：
 
 - `EChart(option, height?, title?)`：直接传完整 ECharts 6 option——tooltip、图例、dataZoom、visualMap、渐变面积都可以；option 会做安全清洗（去掉 HTML / `url()` 字符串并把 tooltip 固定为 richText）。
-- `Mermaid(code, title?)`：真实 Mermaid 13，支持 state / class / ER / gantt / pie 等；`securityLevel: strict`，漏写声明的 flowchart 会自动补 `flowchart TD`。
+- `Mermaid(code, title?)`：真实 Mermaid 13，支持 state / class / ER / gantt / pie 等；`securityLevel: strict`，漏写声明的 flowchart 会自动补 `flowchart TD`；SVG 按内容居中排版。
 - `Scene3D(meshes, title?, height?, ambient?, background?)`：three.js 0.188，只接受 box / sphere / cone / cylinder / torus 五种基础体与有限数字；支持拖拽旋转、滚轮缩放、双击复位。
 - `Math(tex, display?)`：KaTeX 0.19 公式 + 内嵌 WOFF2 字体；`display: true` 为块级公式（在 DSL 字符串里 LaTeX 反斜杠要写两个）。
 

@@ -163,3 +163,11 @@ flex row 拉到最高行高，再由单格 grid 拉长子组件。列宽 / wrap 
 - `posters/` 沿用同系列 `dsh-plugin-genui/src/poster.css` 与参考页骨架；全部 1080×1440、
   3:4，截图来自 `docs/screenshots/` 的 DSH 真实界面。入口 `posters/README.md`、
   配文草稿 `posters/copywriting.md`，重新出图 `node posters/src/render.mjs`（headless Chrome）。
+
+### 5.3 Mermaid 居中（07 海报反馈）
+
+07 海报里的 `stateDiagram-v2` 贴在左边：Mermaid SVG 的 `max-width` 小于整行容器，
+而 SVG 是行内元素，默认跟随 `text-align: left`。在 `client/components/heavy.tsx` 的
+SVG 容器上加 `textAlign: "center"`（保留 `overflowX: "auto"`），图会按内容宽度居中，
+超宽图仍可横向滚动。重新截 `docs/screenshots/mermaid-state-diagram.png`（960×610）并只重出
+`posters/07-mermaid.png`。其它海报未动。
