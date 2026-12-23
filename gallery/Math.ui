@@ -1,0 +1,9 @@
+$n = 3
+Card("KaTeX：交互公式演示", [
+  Text("拖动 n，公式实时变化。`display: true` 渲染为块级公式；在 DSL 字符串里，LaTeX 反斜杠要写成两个。"),
+  Slider($n, 1, 8, label: "指数 n"),
+  Math("\\int_0^1 x^{" + $n + "}\\,dx = \\frac{1}{" + ($n + 1) + "}", display: true),
+  Math("\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}", display: true),
+  Math("a^2 + b^2 = c^2"),
+  Text("支持分式、根号、求和、希腊字母与矩阵。")
+])

@@ -446,6 +446,10 @@ function block(node: UiNode): string {
     }
     case "Text":
       return inline(props.text);
+    case "Math": {
+      const tex = inline(props.tex);
+      return props.display === true ? fence(tex, "math") : `$${tex}$`;
+    }
     case "Draft": {
       const title = inline(props.title);
       const body = inline(props.markdown);
@@ -546,6 +550,11 @@ function block(node: UiNode): string {
         }),
       );
     }
+    case "EChart": {
+      const title = inline(props.title).trim();
+      const prefix = title === "" ? "" : `**${title}**\n\n`;
+      return `${prefix}ECharts interactive chart`;
+    }
     case "Sparkline": {
       const values = list(props.values).filter(finite);
       if (values.length < 2) return values.map(String).join("");
@@ -600,6 +609,8 @@ function block(node: UiNode): string {
       return fence(inline(props.patch), "diff");
     case "Diagram":
       return diagramMarkdown(inline(props.mermaid), props.details);
+    case "Mermaid":
+      return fence(inline(props.code), "mermaid");
     case "File": {
       const line = inline(props.line);
       return `\`${inline(props.path)}${line === "" ? "" : `:${line}`}\``;
@@ -785,6 +796,11 @@ function block(node: UiNode): string {
     case "Visual": {
       const title = inline(props.title).trim();
       return title === "" ? "[Visual: self-contained HTML]" : `[Visual: ${title}] self-contained HTML`;
+    }
+    case "Scene3D": {
+      const title = inline(props.title).trim();
+      const count = list(props.meshes).length;
+      return `[3D scene${title === "" ? "" : `: ${title}`}] ${count} mesh${count === 1 ? "" : "es"}`;
     }
     case "Hotspots": {
       const src = inline(props.image).trim();

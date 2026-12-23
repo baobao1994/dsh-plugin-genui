@@ -45,6 +45,7 @@ import {
   Waterfall,
 } from "./components/dev";
 import { Diagram } from "./components/diagram";
+import { EChart, MathBlock, Mermaid, Scene3D } from "./components/heavy";
 import {
   Button,
   ButtonGroup,
@@ -105,6 +106,7 @@ export const RENDERERS = {
   Divider,
   When,
   Text,
+  Math: MathBlock,
   Callout,
   Draft,
   Metric,
@@ -115,6 +117,7 @@ export const RENDERERS = {
   File,
   Table,
   Chart,
+  EChart,
   Sparkline,
   Progress,
   Steps,
@@ -124,6 +127,7 @@ export const RENDERERS = {
   Snippet,
   Diff,
   Diagram,
+  Mermaid,
   Slider,
   Stepper,
   Toggle,
@@ -151,6 +155,7 @@ export const RENDERERS = {
   Sources,
   Hotspots,
   Visual,
+  Scene3D,
   Walkthrough,
   List,
   Calendar,

@@ -1,0 +1,19 @@
+Card("ECharts：完整 option 的中文演示", [
+  Text("`EChart(option, height?, title?)` 直传 ECharts option：tooltip、图例、渐变面积、dataZoom 都可用。"),
+  EChart({
+    color: ["#4a7cf7", "#e67e22"],
+    tooltip: { trigger: "axis" },
+    legend: { data: ["实际", "计划"], top: 0 },
+    grid: { left: 42, right: 16, top: 38, bottom: 24 },
+    xAxis: {
+      type: "category",
+      boundaryGap: false,
+      data: ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+    },
+    yAxis: { type: "value" },
+    series: [
+      { name: "实际", type: "line", smooth: true, areaStyle: { opacity: 0.12 }, data: [42, 58, 51, 73, 68, 92, 88] },
+      { name: "计划", type: "line", smooth: true, lineStyle: { type: "dashed" }, data: [40, 50, 60, 70, 75, 80, 85] }
+    ]
+  }, height: 320, title: "ECharts 完整 option：一周趋势")
+])

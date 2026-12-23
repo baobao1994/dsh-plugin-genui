@@ -106,6 +106,14 @@ export const COMPONENTS = {
     params: [{ name: "text", kind: "text" }, tone],
     summary: "markdown",
   },
+  Math: {
+    group: "Content",
+    params: [
+      { name: "tex", kind: "string" },
+      { name: "display", kind: "boolean", optional: true },
+    ],
+    summary: "KaTeX formula; display:true for a block equation. Write \\\\frac in the DSL string for LaTeX \\frac",
+  },
   Callout: {
     group: "Content",
     params: [{ name: "text", kind: "text" }, tone, { name: "title", kind: "string", optional: true }],
@@ -172,6 +180,15 @@ export const COMPONENTS = {
     ],
     summary: "series: numbers or {name: numbers | {values, tone}}; scatter: labels are the x values; heatmap: one series per row",
   },
+  EChart: {
+    group: "Data",
+    params: [
+      { name: "option", kind: "any" },
+      { name: "height", kind: "number", optional: true },
+      { name: "title", kind: "string", optional: true },
+    ],
+    summary: "full ECharts option object: e.g. {tooltip:{trigger:\"axis\"}, xAxis:{type:\"category\", data:[...]}, yAxis:{}, series:[{type:\"line\", data:[...]}]}; adds tooltip/dataZoom/visualMap (heavy engine loads on demand). Use Chart for a small static chart",
+  },
   Sparkline: {
     group: "Data",
     params: [{ name: "values", kind: "list" }, tone],
@@ -229,6 +246,14 @@ export const COMPONENTS = {
       { name: "details", kind: "any", optional: true },
     ],
     summary: "details {nodeId: text or components} open when that node is clicked",
+  },
+  Mermaid: {
+    group: "Data",
+    params: [
+      { name: "code", kind: "string" },
+      { name: "title", kind: "string", optional: true },
+    ],
+    summary: "real Mermaid for class / state / ER / gantt / pie and more; pass the diagram source without fences; use Diagram for flowcharts/sequence with details",
   },
   Slider: {
     group: "Inputs",
@@ -402,6 +427,17 @@ export const COMPONENTS = {
       { name: "height", kind: "number", optional: true },
     ],
     summary: "self-contained HTML in a sandboxed iframe inside the card (same no-network sandbox as ```app); for an inline mini tool or preview",
+  },
+  Scene3D: {
+    group: "Media",
+    params: [
+      { name: "meshes", kind: "list" },
+      { name: "title", kind: "string", optional: true },
+      { name: "height", kind: "number", optional: true },
+      { name: "ambient", kind: "number", optional: true },
+      { name: "background", kind: "string", optional: true },
+    ],
+    summary: "three.js primitives: {shape: box|sphere|cone|cylinder|torus, color?, position?: [x,y,z], rotation?: [x,y,z] radians, scale?, size?}; drag to orbit, wheel to zoom, double-click reset",
   },
   Entity: {
     group: "Content",

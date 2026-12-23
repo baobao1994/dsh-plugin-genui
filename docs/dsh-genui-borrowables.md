@@ -97,5 +97,37 @@ port 自 `anh-chu/paseo-plugin-genui`）。
 `shared/logic/fieldLogic.ts`、`shared/instructions.ts`、`src/dsh/server.ts`、
 `gallery/{Form-progress,When,Visual,Checklist-summary}.ui`、`src/dsh/dsh.test.ts`。
 
-重组件（ECharts / Mermaid / 3D / KaTeX / 二维码 / Panel / 导出）仍是大工程，不在
-“下一步可选”四项内，留待单独一轮。
+第二轮时重组件（ECharts / Mermaid / 3D / KaTeX / 二维码 / Panel / 导出）尚留待单独一轮；
+第三轮已落地前四项（见下），二维码 / Panel / 导出仍未做。
+
+## 五、第三轮：重组件 ECharts / Mermaid / 3D / KaTeX（2026-12-23）
+
+- **ECharts** — 新 `EChart(option, height?, title?)`。`sanitizeEChartOption()` 做递归预算
+  （depth 10 / entries 3000 / array 1000 / string 4000），丢掉含 HTML、`on*=`、`javascript:`、
+  `url()` 的字符串，并把所有 tooltip 强制为 `renderMode: "richText"`（ECharts 的默认 HTML
+  tooltip 会写 innerHTML）。ECharts 6 动态 import，Canvas 渲染，ResizeObserver，卸载 dispose；
+  默认 `Chart` 仍保留为轻量方案。
+- **Mermaid** — 新 `Mermaid(code, title?)`。`normalizeMermaidSource()` 给漏写声明的 flowchart
+  自动补 `flowchart TD`；Mermaid 13 动态 import，单 promise 队列串行 initialize/render
+  （Mermaid 全局 config 不支持并发），`securityLevel: "strict"`、`suppressErrorRendering: true`、
+  主题变量接当前 DSH 配色；SVG 渲染失败时显示错误和源码。
+- **3D** — 新 `Scene3D(meshes, title?, height?, ambient?, background?)`。`readScene3D()` 只接受
+  box / sphere / cone / cylinder / torus 五个基础体和有限数字；颜色只允许 hex / 命名色 / rgb()。
+  three 0.188 动态 import；拖拽轨道、滚轮缩放、双击复位、ResizeObserver；渲染是事件驱动
+  （静止时不跑 rAF），卸载时 dispose geometry / material / renderer。修了两值 `size`
+  （torus / cone / cylinder 的 `[radius, tube|height]`）被回退成三值默认的 bug。
+- **KaTeX** — 新 `Math(tex, display?)`，KaTeX 0.19 的 `renderToString`（`trust: false`、
+  `throwOnError: true`），出错时显示错误 + 源码；`scripts/gen-katex-css.mjs` 把
+  katex.min.css 与 20 个 WOFF2 字体内联到 `client/katex-css.generated.ts`（360 KB），
+  `ensureKatexStyles()` 每文档只插一次。示例里 `$n` 的 Slider 会实时改公式。
+- **接入口** — catalog 增四个组件，render.tsx 注册；AGENT_INSTRUCTIONS 说明重引擎 / 轻量
+  Chart·Diagram 的取舍；`shared/core/markdown.ts` 的纯文本 fallback 增对应 case；新增
+  `gallery/{EChart,Mermaid,Scene3D,Math}.ui`，每组件至少一个可编译示例。
+- **新依赖**（devDependencies，已进 dist 与 pnpm-lock）：echarts 6.1.0（Apache-2.0）、
+  mermaid 13.0.0（MIT）、three 0.188.0（MIT）、katex 0.19.1（MIT）、
+  @types/three 0.188.0（MIT）。许可证摘要见 `THIRD_PARTY_NOTICES.md`。
+- **规模与验证** — `dist/client.js` 1.4 MB → 约 12 MB（四个引擎同包，动态 import 只延迟
+  模块执行，不拆文件），`dist/server.js` 仍 1.4 MB。组件 90 → 94，示例 181 → 185，
+  测试 181 → 194（19 files）全通过，typecheck / build 通过；新增
+  `shared/logic/heavy-renderers.test.ts` 12 用例。DSH 真实 UI 实测：ECharts canvas 正常、
+  Mermaid 状态图正常、three scene 拖拽 + 滚轮正常、KaTeX 公式随 Slider 实时变化。

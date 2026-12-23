@@ -87,14 +87,14 @@ Card("总结：接下来先做哪些？", [Form([
 
 所有排队片段都显示在输入框上方的待发送回复面板里，可以逐条移除、合并发送或一键清空。
 
-## 组件总览（90 个组件，10 个分组）
+## 组件总览（94 个组件，10 个分组）
 
 | 分组 | 组件 |
 | --- | --- |
 | **布局** | `Card` · `Row` · `Stack` · `Grid` · `Tabs` · `Details` · `Divider` · `When` · `Carousel` |
-| **内容** | `Text` · `Callout` · `Draft` · `Metric` · `Badge` · `Icon` · `KeyValue` · `Image` · `File` · `Entity` · `Sources` · `List` |
-| **数据** | `Table` · `Chart`（bar、line、area、pie、scatter、radar、funnel、heatmap） · `Sparkline` · `Progress` · `Gauge` · `SegmentedBar` · `Steps` · `Timeline` · `Calendar` · `CalendarHeatmap` · `Tree` · `Code` · `Snippet` · `Diff` · `Diagram` |
-| **媒体** | `ImageSearch` · `Gallery` · `Map` · `Hotspots` · `Visual` |
+| **内容** | `Text` · `Math`（KaTeX） · `Callout` · `Draft` · `Metric` · `Badge` · `Icon` · `KeyValue` · `Image` · `File` · `Entity` · `Sources` · `List` |
+| **数据** | `Table` · `Chart`（bar、line、area、pie、scatter、radar、funnel、heatmap） · `EChart`（完整 ECharts option） · `Sparkline` · `Progress` · `Gauge` · `SegmentedBar` · `Steps` · `Timeline` · `Calendar` · `CalendarHeatmap` · `Tree` · `Code` · `Snippet` · `Diff` · `Diagram` · `Mermaid` |
+| **媒体** | `ImageSearch` · `Gallery` · `Map` · `Hotspots` · `Visual` · `Scene3D`（three.js 基础体） |
 | **输入** | `Slider` · `Stepper` · `Toggle` · `Choice` · `Radio` · `Select` · `Checklist` · `ListEditor` · `Input` · `TextArea` · `DateInput` · `Rating` · `OptionCards` · `Swatches` · `EditableTable` · `Button` · `Form` · `FollowUps` · `Other` |
 | **小工具** | `Timer` · `Quiz` · `Flashcards` · `Walkthrough` |
 | **项目** | `Changes` · `Commits` · `PullRequest` · `Threads` · `Tests` · `Json` |
@@ -109,7 +109,7 @@ Card("总结：接下来先做哪些？", [Form([
 - `/genui-gallery`：打开 **Gen-UI 组件画廊**（左侧边栏也有入口），可浏览全部示例，并在演练场里调试 spec。
 - **Plugins -> @liuxing7954/dsh-plugin-genui**：配置自动注入指令、自动修复、联网检索和额外可读目录，配置写入 `$DSH_HOME/genui/settings.json`。
 
-![Gen-UI 组件画廊：88 个组件、10 个中文分组](https://raw.githubusercontent.com/liuxing7954/dsh-plugin-genui/main/assets/screenshot-gallery-light.png)
+![Gen-UI 组件画廊：94 个组件、10 个中文分组](https://raw.githubusercontent.com/liuxing7954/dsh-plugin-genui/main/assets/screenshot-gallery-light.png)
 
 ## 开发与架构
 
