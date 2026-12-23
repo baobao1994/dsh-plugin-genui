@@ -6,6 +6,9 @@
 当前仓库：`dsh-plugin-genui-src`（`@liuxing7954/dsh-plugin-genui` 0.4.3，Apache-2.0，
 port 自 `anh-chu/paseo-plugin-genui`）。
 
+> 注：第一节的对比表是第一轮盘点时的快照（当时 88 个组件、client 1.4 MB）；后续进展看
+> 第三、四、五节——当前 **94 个组件 / 185 个示例 / 194 项测试**，client 约 13.1 MB。
+
 ## 一、两个仓库的根本差别
 
 | | 当前仓库 | dsh-genui-main |
@@ -147,3 +150,15 @@ flex row 拉到最高行高，再由单格 grid 拉长子组件。列宽 / wrap 
 高度。修复前 layout 组复现 2 处（Row 示例 75 / 60、Tabs 示例 75 / 60）；修复后无卡片级高度差。
 唯一剩下的是 Icon 示例中 16px 图标 SVG 对 20px 文本行的自然差（不是卡片，也不应强拉）。
 新增截图 `docs/screenshots/row-equal-height.png`。
+
+### 5.2 说明与宣传素材（同日）
+
+- `README.md` 与 `OVERVIEW.md` 同步到 94 组件 / 185 示例，补了重引擎、`When` / `Visual`、
+  Checklist `min` / `required`、DSH 主题 token 与同回合修复的说明。
+- `posters/` 沿用同系列 `dsh-plugin-genui/src/poster.css` 与封面骨架，新写了
+  `02-echart` / `03-mermaid` / `04-scene3d` / `05-math` / `06-checklist` / `07-gallery`
+  六页；全部 1080×1440、3:4，截图来自 `docs/screenshots/` 的 DSH 真实界面。
+  入口 `posters/README.md`，配文草稿 `posters/copywriting.md`，重新出图
+  `node posters/src/render.mjs`（headless Chrome）。
+- `demo-prompts.md`：按参考的「四幕 prompt + 剪辑建议」结构重写的 `ui` DSL 录屏脚本
+  （数据到图 → 重装升级 → 多选与表单 → 事件循环）。尚未录 MP4。

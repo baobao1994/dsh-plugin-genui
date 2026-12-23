@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>05 math</title>
+<link rel="stylesheet" href="../poster.css">
+<style>
+  .p5 .title { font-size: 36px; letter-spacing: -1.1px; margin-top: 15px; }
+  .p5 .title em { font-style: normal; color: var(--green); }
+  .p5 .shotrow { position: relative; margin-top: 28px; }
+  .p5 .pin { top: -12px; right: 8px; }
+  .p5 .facts { display: flex; gap: 8px; margin-top: 15px; }
+  .p5 .fact {
+    flex: 1;
+    border: 1px solid rgba(20, 22, 21, 0.08);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.72);
+    padding: 8px 10px 9px;
+  }
+  .p5 .fact b { display: block; color: #1B6A43; font-size: 11.5px; font-weight: 800; margin-bottom: 2px; }
+  .p5 .fact span { display: block; color: #6B7670; font-size: 9.5px; font-weight: 500; white-space: nowrap; }
+  .p5 .closing {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #65726B;
+  }
+  .p5 .closing code { font-family: "SF Mono", Menlo, monospace; font-size: 9.5px; color: #1B6A43; }
+</style>
+</head>
+<body>
+<div class="page p5">
+  <div class="tag"><i class="dot"></i>本轮新组件 · Math · KaTeX 0.19</div>
+  <h1 class="title">公式，<br><em>在对话里算给你看</em></h1>
+  <p class="sub" style="margin-top:9px">分式 / 求和 / 矩阵 · <em>拖动 n，积分结果跟着变</em></p>
+
+  <div class="shotrow">
+    <div class="shot">
+      <div class="winbar"><i></i><i></i><i></i><span class="addr">DSH · Gen-UI Gallery · Math</span></div>
+      <img src="../../../docs/screenshots/katex-math.png" alt="KaTeX 公式示例">
+    </div>
+    <span class="pin"><b>1</b>拖动 n，公式实时联动</span>
+  </div>
+
+  <div class="facts">
+    <div class="fact"><b>行内 / 块级</b><span>display: true 独立公式</span></div>
+    <div class="fact"><b>20 个字体内嵌</b><span>WOFF2 不依赖外链</span></div>
+    <div class="fact"><b>trust: false</b><span>不出 HTML / 脚本</span></div>
+  </div>
+
+  <div class="closing"><span class="st st--go"><i></i>Math(tex, display?)</span><span>DSL 字符串里的 LaTeX 反斜杠要写两个</span></div>
+
+  <div class="pager">
+    <span class="brand"><i></i>生成式交互 UI 笔记</span>
+    <span class="idx"><b>05</b> / 07</span>
+  </div>
+</div>
+</body>
+</html>

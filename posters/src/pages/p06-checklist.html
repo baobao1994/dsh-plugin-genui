@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>06 checklist form</title>
+<link rel="stylesheet" href="../poster.css">
+<style>
+  .p6 .title { font-size: 36px; letter-spacing: -1.1px; margin-top: 15px; }
+  .p6 .title em { font-style: normal; color: var(--green); }
+  .p6 .shotrow { position: relative; margin-top: 28px; }
+  .p6 .pin { top: -12px; right: 8px; }
+  .p6 .legend { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+  .p6 .li { display: flex; align-items: flex-start; gap: 9px; font-size: 11px; line-height: 1.45; color: #5D6B64; }
+  .p6 .no {
+    width: 18px; height: 18px; flex: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 50%;
+    background: rgba(32, 116, 74, 0.10);
+    color: #1B6A43;
+    font-size: 10px; font-weight: 800;
+  }
+  .p6 .li b { color: #141615; font-weight: 700; }
+  .p6 .closing {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #65726B;
+  }
+</style>
+</head>
+<body>
+<div class="page p6">
+  <div class="tag"><i class="dot"></i>本轮升级 · Checklist / Form</div>
+  <h1 class="title">总结后的多选，<br>这次真的能<em>打钩</em></h1>
+  <p class="sub" style="margin-top:9px">整行可点 · 说明 / 推荐 / 优先级一行看完 · <em>min / required</em></p>
+
+  <div class="shotrow">
+    <div class="shot">
+      <div class="winbar"><i></i><i></i><i></i><span class="addr">DSH · Gen-UI Gallery · Checklist</span></div>
+      <img src="../../../docs/screenshots/checklist-summary-light.png" alt="Checklist 多选示例">
+    </div>
+    <span class="pin"><b>1</b>至少选 2 项 · 最多 3 项</span>
+  </div>
+
+  <div class="legend">
+    <div class="li"><span class="no">1</span><div><b>整行都能点</b> · 说明、Recommended、P0 不再另起一列</div></div>
+    <div class="li"><span class="no">2</span><div><b>未选够就拦住</b> · footer 提示 need N more，Form 显示 blocker</div></div>
+    <div class="li"><span class="no">3</span><div><b>提交有进度</b> · Answered X / Y + 进度条，选完把 label 一起发回</div></div>
+  </div>
+
+  <div class="closing"><span class="st st--go"><i></i>Form.submit</span><span>必填 / 最少选 N 项 / 多选上限，一个 Form 全收齐</span></div>
+
+  <div class="pager">
+    <span class="brand"><i></i>生成式交互 UI 笔记</span>
+    <span class="idx"><b>06</b> / 07</span>
+  </div>
+</div>
+</body>
+</html>

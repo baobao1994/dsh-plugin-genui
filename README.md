@@ -19,6 +19,19 @@
   </tr>
 </table>
 
+## 本轮宣传素材
+
+- **海报**：`posters/01-cover.png` ~ `07-gallery.png`（1080×1440，3:4，绿调设计系统）—— ECharts、Mermaid、Scene3D、KaTeX、Checklist 与 94/185 总览。详见 [`posters/README.md`](posters/README.md)、配文 [`posters/copywriting.md`](posters/copywriting.md)。
+- **录屏脚本**：[`demo-prompts.md`](demo-prompts.md) 的四幕 prompt（数据到图 / 重装升级 / 多选与表单 / 事件循环）+ 剪辑建议。
+- 海报用 headless Chrome 从 `posters/src/pages/` 重新出图：`node posters/src/render.mjs`；`posters/src/poster.css` 与封面骨架沿用同系列海报设计。
+
+<p>
+  <a href="posters/02-echart.png"><img src="posters/02-echart.png" alt="EChart 海报" width="23%"></a>
+  <a href="posters/03-mermaid.png"><img src="posters/03-mermaid.png" alt="Mermaid 海报" width="23%"></a>
+  <a href="posters/04-scene3d.png"><img src="posters/04-scene3d.png" alt="Scene3D 海报" width="23%"></a>
+  <a href="posters/05-math.png"><img src="posters/05-math.png" alt="KaTeX 海报" width="23%"></a>
+</p>
+
 ## 安装与启动
 
 已发布到 npm，包名 [@liuxing7954/dsh-plugin-genui](https://www.npmjs.com/package/@liuxing7954/dsh-plugin-genui)：
@@ -47,7 +60,7 @@ dsh --profile web
 
 ## 使用效果
 
-智能体在回复里先写一句结论，再跟一个 ```ui 代码块描述界面。DSH 会把它渲染成可交互卡片：拖动滑块、切换选项时，派生表达式在浏览器里即时重算，不再调用模型；点击操作按钮则把回复排入队列或直接发回会话。代码块渲染失败时，插件会自动请智能体修复一次。
+智能体在回复里先写一句结论，再跟一个 ```ui 代码块描述界面。DSH 会把它渲染成可交互卡片：拖动滑块、切换选项时，派生表达式在浏览器里即时重算，不再调用模型；点击操作按钮则把回复排入队列或直接发回会话。代码块渲染失败时，插件先在**同一回合**用 `agent.steer` 把诊断回喂给智能体；若仍有问题，`turn/end` 的跨回合 follow-up 再兜底修复一次（同回合已修正的不会重复追发）。
 
 一个 spec 示例：
 
@@ -80,6 +93,17 @@ Card("总结：接下来先做哪些？", [Form([
 ```
 
 智能体也可以调用可选的 `render_ui` 工具，传入 spec 和一句结论。工具会先校验 spec，再把卡片显示在工具视图里；日常回复仍以 ```ui 代码块为主。
+
+### 重型可视化与公式
+
+轻量的 `Chart` / `Diagram` 保留不变；要完整图表或更多图类型时按需用这四个组件（引擎在浏览器里动态 `import()`）：
+
+- `EChart(option, height?, title?)`：直接传完整 ECharts 6 option——tooltip、图例、dataZoom、visualMap、渐变面积都可以；option 会做安全清洗（去掉 HTML / `url()` 字符串并把 tooltip 固定为 richText）。
+- `Mermaid(code, title?)`：真实 Mermaid 13，支持 state / class / ER / gantt / pie 等；`securityLevel: strict`，漏写声明的 flowchart 会自动补 `flowchart TD`。
+- `Scene3D(meshes, title?, height?, ambient?, background?)`：three.js 0.188，只接受 box / sphere / cone / cylinder / torus 五种基础体与有限数字；支持拖拽旋转、滚轮缩放、双击复位。
+- `Math(tex, display?)`：KaTeX 0.19 公式 + 内嵌 WOFF2 字体；`display: true` 为块级公式（在 DSL 字符串里 LaTeX 反斜杠要写两个）。
+
+另外，`When(condition, children)` 用来做条件字段，`Visual(html, title?, height?)` 把自包含 HTML 塞进卡片里的 sandbox iframe；`Checklist` 支持 `min` / `required`，`Form` 会显示提交进度并拦住未选够的提交；`Row` / `Grid` 的卡片现在会自动等高。
 
 ## 组装回复与待发送队列
 
@@ -121,8 +145,8 @@ npm run build
 ```
 
 - `src/dsh/server.ts` 打包为 `dist/server.js`：Cordis 宿主插件，负责 `shellEnv` 注入 `$DSH_THREAD_STORAGE`、系统提示词、`render_ui` 工具、`turn/end` 自动修复、斜杠命令，以及 owner 鉴权的 `POST /genui/api`。
-- `src/dsh/client.tsx` 与 `src/client/compat/*` 打包为 `dist/client.js`：Lazy-CJS 模块，挂载 DSH Web UI 插槽，并提供 Web DOM 兼容层，复用上游 `shared/` 与 `client/components/*`。
+- `src/dsh/client.tsx` 与 `src/client/compat/*` 打包为 `dist/client.js`：Lazy-CJS 模块，挂载 DSH Web UI 插槽，并提供 Web DOM 兼容层，复用上游 `shared/` 与 `client/components/*`。四个重引擎同包（`dist/client.js` 约 13.1 MB，动态 `import()` 只在组件第一次出现时执行）；KaTeX 字体由 `node scripts/gen-katex-css.mjs` 重新生成 `client/katex-css.generated.ts`。
 
 ## 开源协议与致谢
 
-[Apache-2.0](LICENSE)。Paseo 移植版由 [anh-chu](https://github.com/anh-chu/paseo-plugin-genui) 维护；DSL、组件目录与画廊示例来自 [ComicBit](https://github.com/ComicBit/bb-plugin-genui)。Excalifont 字体使用 SIL Open Font License（`assets/fonts/Excalifont-OFL.txt`）。
+[Apache-2.0](LICENSE)。Paseo 移植版由 [anh-chu](https://github.com/anh-chu/paseo-plugin-genui) 维护；DSL、组件目录与画廊示例来自 [ComicBit](https://github.com/ComicBit/bb-plugin-genui)。Excalifont 字体使用 SIL Open Font License（`assets/fonts/Excalifont-OFL.txt`）。ECharts（Apache-2.0）、Mermaid / three.js / KaTeX（MIT）的许可证摘要见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
