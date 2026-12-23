@@ -19,17 +19,17 @@
   </tr>
 </table>
 
-## 本轮宣传素材
+## 宣传素材
 
-- **海报**：`posters/01-cover.png` ~ `07-gallery.png`（1080×1440，3:4，绿调设计系统）—— ECharts、Mermaid、Scene3D、KaTeX、Checklist 与 94/185 总览。详见 [`posters/README.md`](posters/README.md)、配文 [`posters/copywriting.md`](posters/copywriting.md)。
-- **录屏脚本**：[`demo-prompts.md`](demo-prompts.md) 的四幕 prompt（数据到图 / 重装升级 / 多选与表单 / 事件循环）+ 剪辑建议。
-- 海报用 headless Chrome 从 `posters/src/pages/` 重新出图：`node posters/src/render.mjs`；`posters/src/poster.css` 与封面骨架沿用同系列海报设计。
+- **海报（全套 12 张）**：`posters/01-cover.png` ~ `12-gallery.png`，1080×1440、3:4，沿用同系列绿调设计系统。顺序为：封面 → Before/After → Slider/Decision → 计划审批与队列 → 中文地图旅行 → EChart → Mermaid → Scene3D → KaTeX → Checklist/Form → 双主题 → 94/185 总览与安装。
+- 详见 [`posters/README.md`](posters/README.md) 与配文 [`posters/copywriting.md`](posters/copywriting.md)；用 headless Chrome 从 `posters/src/pages/` 重新出图：`node posters/src/render.mjs`。
+- 本轮不做视频，也不包含录屏脚本。
 
 <p>
-  <a href="posters/02-echart.png"><img src="posters/02-echart.png" alt="EChart 海报" width="23%"></a>
-  <a href="posters/03-mermaid.png"><img src="posters/03-mermaid.png" alt="Mermaid 海报" width="23%"></a>
-  <a href="posters/04-scene3d.png"><img src="posters/04-scene3d.png" alt="Scene3D 海报" width="23%"></a>
-  <a href="posters/05-math.png"><img src="posters/05-math.png" alt="KaTeX 海报" width="23%"></a>
+  <a href="posters/01-cover.png"><img src="posters/01-cover.png" alt="封面：别再啃 AI 文字墙了" width="23%"></a>
+  <a href="posters/05-map-travel.png"><img src="posters/05-map-travel.png" alt="中文地图旅行路线海报" width="23%"></a>
+  <a href="posters/06-echart.png"><img src="posters/06-echart.png" alt="EChart 海报" width="23%"></a>
+  <a href="posters/08-scene3d.png"><img src="posters/08-scene3d.png" alt="Scene3D 海报" width="23%"></a>
 </p>
 
 ## 安装与启动

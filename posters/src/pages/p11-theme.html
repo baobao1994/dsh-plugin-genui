@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>11 theme</title>
+<link rel="stylesheet" href="../poster.css">
+<style>
+  .p11 .title { font-size: 31px; letter-spacing: -0.9px; }
+  .p11 .title .num { color: #5FD08E; }
+
+  .stage {
+    position: relative;
+    margin-top: 14px;
+    width: 468px;
+    height: 368px;
+  }
+
+  .dk-card {
+    background: #1B1E1D;
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    border-radius: 14px;
+    box-shadow: 0 26px 50px rgba(0, 0, 0, 0.45);
+    overflow: hidden;
+  }
+  .dk-head {
+    height: 36px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    background: #222625;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .dk-head .t { font-size: 12.5px; font-weight: 700; color: #F1F5F3; }
+  .dk-head .b {
+    margin-left: auto;
+    font-size: 8.5px;
+    font-weight: 700;
+    color: #7FE7AC;
+    background: rgba(95, 208, 142, 0.12);
+    border: 1px solid rgba(95, 208, 142, 0.28);
+    border-radius: 999px;
+    padding: 2px 8px;
+  }
+  .dk-tbl { width: 100%; border-collapse: collapse; }
+  .dk-tbl th {
+    text-align: left;
+    font-size: 9px;
+    color: #8E9C95;
+    padding: 8px 14px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    font-weight: 600;
+  }
+  .dk-tbl td {
+    font-size: 11px;
+    color: #E2EAE6;
+    padding: 9px 14px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .dk-tbl tr:last-child td { border-bottom: none; }
+  .pill-g {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 7px; border-radius: 999px;
+    font-size: 9.5px; font-weight: 700;
+    color: #7FE7AC; background: rgba(95, 208, 142, 0.14);
+    border: 1px solid rgba(95, 208, 142, 0.25);
+  }
+  .pill-y {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 2px 7px; border-radius: 999px;
+    font-size: 9.5px; font-weight: 700;
+    color: #F4C97A; background: rgba(244, 201, 122, 0.12);
+    border: 1px solid rgba(244, 201, 122, 0.24);
+  }
+
+  .dk-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    padding: 10px 14px 13px;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+    background: #171A19;
+  }
+  .dk-m {
+    background: #202423;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 9px;
+    padding: 8px 10px;
+  }
+  .dk-m .k { font-size: 8.5px; color: #8B9A92; font-weight: 600; }
+  .dk-m .v { font-size: 17px; font-weight: 800; color: #F2F6F4; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .dk-m.hl .v { color: #5FD08E; }
+
+  .lt-card {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 244px;
+    background: #FFFFFF;
+    border: 1px solid rgba(20, 22, 21, 0.10);
+    border-radius: 12px;
+    padding: 10px 12px;
+    box-shadow: 0 20px 44px rgba(0, 0, 0, 0.50);
+  }
+  .lt-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 7px; }
+  .lt-head .t { font-size: 10.5px; font-weight: 800; color: #18181B; }
+  .lt-head .tag2 { font-size: 8px; font-weight: 700; color: #1B6A43; background: #EAF6EF; padding: 2px 6px; border-radius: 999px; }
+  .lt-row { display: flex; gap: 6px; }
+  .lt-box {
+    flex: 1;
+    background: #F7F8F7;
+    border: 1px solid #E4E4E7;
+    border-radius: 7px;
+    padding: 6px 8px;
+  }
+  .lt-box .k { font-size: 8px; color: #71717A; font-weight: 600; }
+  .lt-box .v { font-size: 13px; font-weight: 800; color: #18181B; margin-top: 2px; }
+  .lt-box.g .v { color: #20744A; }
+
+  .chips2 {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 6px;
+    margin-top: 14px;
+  }
+  .chips2 span {
+    height: 25px;
+    padding: 0 4px;
+    justify-content: center;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #C2D2C8;
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    letter-spacing: 0.2px;
+  }
+  .chips2 span.on {
+    color: #0E1A13;
+    background: #5FD08E;
+    border-color: #5FD08E;
+    font-weight: 800;
+  }
+
+  .p11 .foot {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 10.5px;
+    color: #7E8F86;
+    font-weight: 600;
+  }
+  .p11 .foot b { color: #CFE3D7; font-weight: 700; }
+  .p11 .foot .dot { width: 3px; height: 3px; border-radius: 50%; background: #3F4C46; }
+  .p11 .foot .sw { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+  .p11 .foot .sw i { width: 11px; height: 11px; border-radius: 3px; display: block; }
+  .p11 .foot .sw i:nth-child(1) { background: #F5F7F6; }
+  .p11 .foot .sw i:nth-child(2) { background: #141716; border: 1px solid #3A453F; }
+</style>
+</head>
+<body>
+<div class="page p11 theme-dark">
+
+  <div class="tag"><i class="dot"></i>双主题 · 跟随 DSH token</div>
+
+  <h1 class="title" style="margin-top:13px">浅色 / <span class="num">暗黑</span>双主题自适应</h1>
+  <p class="sub" style="margin-top:7px">同一套交互卡片，<em>夜间阅读</em>同样清晰护眼</p>
+
+  <div class="stage">
+    <div class="dk-card">
+      <div class="dk-head">
+        <span class="t">本周任务进度总览</span>
+        <span class="b">DARK MODE</span>
+      </div>
+      <table class="dk-tbl">
+        <tr><th>模块</th><th>状态</th><th>进度</th><th>备注</th></tr>
+        <tr><td>表格与分割线对齐</td><td><span class="pill-g">已完成</span></td><td>100%</td><td>1px 细边框</td></tr>
+        <tr><td>深浅主题色板适配</td><td><span class="pill-g">已完成</span></td><td>100%</td><td>跟随 DSH 主题</td></tr>
+        <tr><td>滑块与本地重算</td><td><span class="pill-g">已完成</span></td><td>100%</td><td>即时更新数值</td></tr>
+        <tr><td>中文底图路线标点</td><td><span class="pill-y">优化中</span></td><td>85%</td><td>多站点排序</td></tr>
+      </table>
+      <div class="dk-metrics">
+        <div class="dk-m"><div class="k">任务总数</div><div class="v">12</div></div>
+        <div class="dk-m hl"><div class="k">已完成</div><div class="v">10</div></div>
+        <div class="dk-m"><div class="k">完成率</div><div class="v">83%</div></div>
+      </div>
+    </div>
+
+    <div class="lt-card">
+      <div class="lt-head">
+        <span class="t">浅色模式 · 同一套卡片</span>
+        <span class="tag2">LIGHT</span>
+      </div>
+      <div class="lt-row">
+        <div class="lt-box g"><div class="k">完成率</div><div class="v">83%</div></div>
+        <div class="lt-box"><div class="k">耗时减少</div><div class="v">30s→3s</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="chips2">
+    <span class="on">布局</span><span>表格</span><span>图表</span><span>流程图</span><span>时间轴</span>
+    <span>滑块</span><span>单选</span><span>多选</span><span>地图</span><span>进度条</span>
+  </div>
+
+  <div class="foot">
+    <b>浅色 / 暗黑</b><span class="dot"></span><span>高对比护眼色板</span><span class="dot"></span><span>直接点着交互</span>
+    <span class="sw"><i></i><i></i></span>
+  </div>
+
+  <div class="pager">
+    <span class="brand"><i></i>生成式交互 UI 笔记</span>
+    <span class="idx"><b>11</b> / 12</span>
+  </div>
+
+</div>
+</body>
+</html>

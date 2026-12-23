@@ -155,10 +155,11 @@ flex row 拉到最高行高，再由单格 grid 拉长子组件。列宽 / wrap 
 
 - `README.md` 与 `OVERVIEW.md` 同步到 94 组件 / 185 示例，补了重引擎、`When` / `Visual`、
   Checklist `min` / `required`、DSH 主题 token 与同回合修复的说明。
-- `posters/` 沿用同系列 `dsh-plugin-genui/src/poster.css` 与封面骨架，新写了
-  `02-echart` / `03-mermaid` / `04-scene3d` / `05-math` / `06-checklist` / `07-gallery`
-  六页；全部 1080×1440、3:4，截图来自 `docs/screenshots/` 的 DSH 真实界面。
-  入口 `posters/README.md`，配文草稿 `posters/copywriting.md`，重新出图
-  `node posters/src/render.mjs`（headless Chrome）。
-- `demo-prompts.md`：按参考的「四幕 prompt + 剪辑建议」结构重写的 `ui` DSL 录屏脚本
-  （数据到图 → 重装升级 → 多选与表单 → 事件循环）。尚未录 MP4。
+- 与用户确认后：**不做视频**，删除 `demo-prompts.md`；海报从 7 张扩成 **12 张全套**
+  ——补回参考中标志性的 `02-before-after`、`03-interactive`（Slider/Decision）、
+  `04-plan-queue`、`05-map-travel`（中文地图旅行）、`11-theme`（深色双主题），
+  并保留本轮六张重点图（06 EChart / 07 Mermaid / 08 Scene3D / 09 Math /
+  10 Checklist / 12 Gallery），统一重排为 01–12 与 `NN / 12` 页脚。
+- `posters/` 沿用同系列 `dsh-plugin-genui/src/poster.css` 与参考页骨架；全部 1080×1440、
+  3:4，截图来自 `docs/screenshots/` 的 DSH 真实界面。入口 `posters/README.md`、
+  配文草稿 `posters/copywriting.md`，重新出图 `node posters/src/render.mjs`（headless Chrome）。

@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>04 plan queue</title>
+<link rel="stylesheet" href="../poster.css">
+<style>
+  .p4 .title { font-size: 31px; letter-spacing: -0.9px; }
+
+  .plancard {
+    position: relative;
+    width: 100%;
+    margin-top: 14px;
+    border-radius: 13px;
+    border: 1px solid rgba(20, 22, 21, 0.085);
+    background: #fff;
+    box-shadow: 0 16px 38px rgba(15, 23, 20, 0.10), 0 2px 5px rgba(15, 23, 20, 0.05);
+    overflow: hidden;
+    box-sizing: border-box;
+  }
+  .pclip {
+    position: relative;
+    width: 100%;
+    padding: 6px 10px 5px;
+    background: #FAFAFA;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .pstep {
+    background: #fff;
+    border: 1px solid rgba(20, 22, 21, 0.08);
+    border-radius: 9px;
+    padding: 6px 10px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .pstep .chk {
+    width: 14px; height: 14px; margin-top: 1px; flex: none;
+    border-radius: 4px;
+    background: #20744A;
+    color: #fff;
+    font-size: 9px; font-weight: 800;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .pstep .chk.off {
+    background: #fff;
+    border: 1.5px solid #C6CEC9;
+    color: transparent;
+  }
+  .pstep .bd { flex: 1; min-width: 0; }
+  .pstep .r1 { display: flex; align-items: center; gap: 6px; }
+  .pstep .stitle { font-size: 10.5px; font-weight: 700; color: #18181B; }
+  .pstep .shour { margin-left: auto; font-size: 9px; color: #8A9690; font-weight: 600; }
+  .pstep .sdesc { font-size: 9px; color: #6B7670; margin-top: 2px; line-height: 1.35; }
+  .pstep .sacts { display: flex; gap: 10px; margin-top: 2px; font-size: 8.5px; color: #7C8781; font-weight: 600; }
+  .pfoot {
+    height: 43px;
+    display: flex;
+    align-items: center;
+    padding: 0 12px 0 14px;
+    border-top: 1px solid rgba(20, 22, 21, 0.07);
+    background: #fff;
+  }
+  .pfoot .est { font-size: 10.5px; color: #7C8781; font-weight: 600; letter-spacing: 0.2px; }
+  .pfoot .est b { color: #1E2522; font-weight: 800; font-size: 11.5px; }
+  .pfoot .appr {
+    margin-left: auto;
+    height: 27px;
+    padding: 0 13px;
+    border-radius: 7px;
+    background: #20744A;
+    color: #fff;
+    font-size: 10.5px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    box-shadow: 0 4px 10px rgba(32, 116, 74, 0.24);
+  }
+
+  .no {
+    width: 17px; height: 17px;
+    border-radius: 50%;
+    background: rgba(32, 116, 74, 0.10);
+    color: #1B6A43;
+    font-size: 9.5px;
+    font-weight: 800;
+    display: inline-flex; align-items: center; justify-content: center;
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .legend {
+    margin-top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .legend .li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+    color: #4C5751;
+    font-weight: 600;
+    letter-spacing: 0.1px;
+  }
+  .legend .li b { color: #141615; font-weight: 700; }
+  .legend .li span { color: #6B7670; font-weight: 500; }
+
+  /* ---- dock ---- */
+  .dock {
+    position: relative;
+    width: 100%;
+    margin-top: 12px;
+    border-radius: 13px;
+    background: #fff;
+    border: 1px solid rgba(32, 116, 74, 0.20);
+    box-shadow: 0 10px 26px rgba(32, 116, 74, 0.10);
+    padding: 9px 12px 10px 14px;
+    box-sizing: border-box;
+  }
+  .dock .top { display: flex; align-items: center; gap: 7px; }
+  .dock .lb {
+    font-size: 10px;
+    font-weight: 700;
+    color: #1B6A43;
+    letter-spacing: 0.1px;
+    display: flex; align-items: center; gap: 5px;
+  }
+  .dock .lb svg { flex: none; }
+  .dock .lb .q {
+    background: #20744A;
+    color: #fff;
+    border-radius: 999px;
+    font-size: 8.5px;
+    min-width: 15px;
+    text-align: center;
+    padding: 1px 5px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+  .dock .send {
+    margin-left: auto;
+    height: 21px;
+    padding: 0 9px;
+    border-radius: 5px;
+    background: #20744A;
+    color: #fff;
+    font-size: 9px;
+    font-weight: 700;
+    display: inline-flex; align-items: center;
+    box-shadow: 0 2px 6px rgba(32, 116, 74, 0.22);
+  }
+  .dock .clr {
+    height: 21px;
+    padding: 0 8px;
+    border-radius: 5px;
+    background: #fff;
+    border: 1px solid rgba(20, 22, 21, 0.12);
+    color: #6B7670;
+    font-size: 9px;
+    font-weight: 600;
+    display: inline-flex; align-items: center;
+  }
+  .dock .qrow {
+    margin-top: 7px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 9.5px;
+    color: #3E4742;
+    font-weight: 500;
+  }
+  .dock .qrow .ix {
+    color: #20744A;
+    font-weight: 800;
+    font-size: 9px;
+    width: 17px;
+    flex: none;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .dock .qrow .tt {
+    background: #F4F7F5;
+    border: 1px solid rgba(20, 22, 21, 0.06);
+    border-radius: 5px;
+    padding: 3px 7px;
+    flex: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dock .qrow .del { color: #A3AEA8; font-size: 10px; flex: none; }
+</style>
+</head>
+<body>
+<div class="page p4">
+
+  <div class="tag"><i class="dot"></i>场景二 · 计划审批 + 意见队列</div>
+
+  <h1 class="title" style="margin-top:12px">改方案不用打字写小作文</h1>
+  <p class="sub" style="margin-top:7px">直接勾选 + 逐条批注，攒完<em>一键发送</em></p>
+
+  <div class="plancard">
+    <div class="pclip">
+      <div class="pstep">
+        <span class="chk">✓</span>
+        <div class="bd">
+          <div class="r1"><span class="stitle">1. 梳理字段结构与容错边界</span><span class="shour">2h</span></div>
+          <div class="sdesc">统一返回字段格式，空值和异常状态保留兜底提示。</div>
+          <div class="sacts"><span>💬 批注</span><span>✎ 编辑</span></div>
+        </div>
+      </div>
+      <div class="pstep">
+        <span class="chk">✓</span>
+        <div class="bd">
+          <div class="r1"><span class="stitle">2. 拆分为独立可控的流控队列</span><span class="shour">3h</span></div>
+          <div class="sdesc">慢请求与普通渲染分通道调度，避免互相阻塞。</div>
+          <div class="sacts"><span>💬 批注</span><span>✎ 编辑</span></div>
+        </div>
+      </div>
+      <div class="pstep">
+        <span class="chk off">✓</span>
+        <div class="bd">
+          <div class="r1"><span class="stitle">3. 增加全量预热缓存开关（可选）</span><span class="shour">2h</span></div>
+          <div class="sdesc">取消勾选后本轮自动跳过，无需手写文字说明。</div>
+          <div class="sacts"><span>💬 批注</span><span>✎ 编辑</span></div>
+        </div>
+      </div>
+      <div class="pstep">
+        <span class="chk">✓</span>
+        <div class="bd">
+          <div class="r1"><span class="stitle">4. 补齐边界用例与灰度验证</span><span class="shour">1.8h</span></div>
+          <div class="sdesc">覆盖超时重试、取消卸载与暗黑模式样式校验。</div>
+          <div class="sacts"><span>💬 批注</span><span>✎ 编辑</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="pfoot">
+      <span class="est">预计 <b>6.8</b> 小时 · 已选 3 / 4 步</span>
+      <span class="appr">
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+        批准计划
+      </span>
+    </div>
+  </div>
+
+  <div class="legend">
+    <div class="li"><span class="no">1</span><div><b>勾选要执行的步骤</b> <span>· 没勾的自动跳过，不用解释</span></div></div>
+    <div class="li"><span class="no">2</span><div><b>单条精准批注</b> <span>· 改哪一步就点哪一步写意见</span></div></div>
+    <div class="li"><span class="no">3</span><div><b>攒成队列一键合并</b> <span>· 三五条意见一次发给 AI</span></div></div>
+  </div>
+
+  <div class="dock">
+    <div class="top">
+      <span class="no">3</span>
+      <span class="lb">
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        待发送回复片段 <span class="q">2</span>
+      </span>
+      <span class="send">立即发送</span>
+      <span class="clr">清空</span>
+    </div>
+    <div class="qrow">
+      <span class="ix">1</span><span class="tt">第 3 步先灰度 10% 流量，再全量</span><span class="del">✕</span>
+    </div>
+    <div class="qrow">
+      <span class="ix">2</span><span class="tt">补一条 429 限流回归单测</span><span class="del">✕</span>
+    </div>
+  </div>
+
+  <div class="pager">
+    <span class="brand"><i></i>生成式交互 UI 笔记</span>
+    <span class="idx"><b>04</b> / 12</span>
+  </div>
+
+</div>
+</body>
+</html>
