@@ -654,6 +654,7 @@ export function Board({ props }: { props: Props }) {
             key={col.status}
             style={{
               width: 230,
+              flexShrink: 0,
               borderRadius: 8,
               borderWidth: StyleSheet.hairlineWidth,
               borderColor: theme.colors.border,

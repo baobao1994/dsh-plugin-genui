@@ -151,6 +151,42 @@ flex row 拉到最高行高，再由单格 grid 拉长子组件。列宽 / wrap 
 唯一剩下的是 Icon 示例中 16px 图标 SVG 对 20px 文本行的自然差（不是卡片，也不应强拉）。
 新增截图 `docs/screenshots/row-equal-height.png`。
 
+### 5.1b 追加：整组布局审计与同类问题补齐（2026-12-24）
+
+用户复报截图中的两张指标卡仍不等高。在 DSH Desktop 当前加载的 bundle 上用 `render_ui`
+实测同一组数据：Row 内三张指标卡已等高（修复生效）；但覆盖全部 185 个画廊示例（1200 / 620
+两档宽度）以及 4 指标 Row、3 项 Grid、5 项 Choice、3 项 OptionCards 的 DOM 审计又发现
+几处**同类**问题：
+
+- **Carousel**：外层横条虽把固定宽度的 slot 拉高，slot 里的卡片只有内容高度（首张 331px，
+  其余 283px）；且 slot 缺 `flexShrink: 0`，窄屏下 320px 卡片被压成 131px 甚至 56px，
+  横向滚动根本不触发。
+- **Row / Grid 换行**：`flex: 1` 让换行后的最后一项独占整行（4 张指标变 3+1，最后一张
+  被拉宽成整行）；Grid 的末尾行同样被拉满。各行高度也各管各的。
+- **OptionCards**：4 张选项卡在 620px 卡内变 3+1（前三张 182px，最后一张 562px）；
+  Choice 的多项分段控件在窄屏同样会末尾拉伸。
+- **Gallery**：手动按 cols 切行，最后一行只有 1 项时被 `flex: 1` 拉满整行。
+- **Board / Tabs**：横向滚动条里的固定宽列（230px）或标签缺 `flexShrink: 0`，会被
+  flex 压扁而不是滚动（Board 四列在 620px 下从 230px 压到约 140px）。
+
+修复：
+
+- 新增 `shared/logic/layout.ts` 的 `balancedGridColumns(count, width, minCell, gap, maxColumns?)`
+  与 `client/components/grid-layout.ts` 的 `useGridColumns`：按 `onLayout` 实测宽度算可放列数，
+  若会留下「3+1」这类单个孤儿，则退一列（4 张→2×2，5 张→3+2）；2 列时允许 2+1。
+  纯函数有 6 项单测。
+- `Row` / `Grid` / `OptionCards` / `Choice` 改为真正的 CSS Grid（`repeat(cols, minmax(0,1fr))`
+  + cell 内单格 grid 撑满 + `gridAutoRows: 1fr`）：同一组内跨行也等高、列宽一致、无孤儿拉伸。
+  Row 的按钮组直通逻辑、Grid 的 1–4 列上限与 compact 单列保持原语义；Grid 请求列数大于
+  子项数时不再生成空轨道。
+- `Carousel` 每个 slot：`flexShrink: 0` + 单格 grid；`Board` 列、`Tabs` 标签加
+  `flexShrink: 0`；`Gallery` 改为固定列 CSS Grid，末行不再拉满。
+- 验证：`npm run typecheck` 通过；`npm test` 20 files / 200 tests 全通过；`npm run build`
+  （client）通过。画廊 + 4 个回归 spec 的 DOM 审计：0 处不等高、0 处横向溢出；仅剩
+  FollowUps / Swatches / Decision 等**内容自适应 chips** 的正常宽度差（不拉伸）。
+  关键实测：Row4@620 → 2×2（275px，四张均 86px）；OptionCards@620 → 2×2（277px×169px）；
+  Carousel@620 → 四个 320px slot 全高 238px 且可横滚；Grid3@620 → 两行均 137px。
+
 ### 5.2 说明与宣传素材（同日）
 
 - `README.md` 与 `OVERVIEW.md` 同步到 94 组件 / 185 示例，补了重引擎、`When` / `Visual`、

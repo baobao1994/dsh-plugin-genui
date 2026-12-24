@@ -53,4 +53,8 @@
   - `dist/client.js`：1.4 MB → 约 12 MB（4 个引擎同包；运行时动态 import，未用到时不执行）。
 - 追加：`Row` / `Grid` 等高修复（`client/components/layout.tsx`）—— 逐组 DOM 度量后，
   卡片级高度差清零；只剩 Icon 的 16px svg 对 20px 行高属自然差异，不拉伸。
+- 追加（2026-12-24）：全画廊 185 示例 + 4 个回归 spec 的 1200/620 两档 DOM 审计，
+  修复 Carousel 卡片不等高与固定宽被压扁（320px→131px）、Row/Grid 换行 3+1 拉伸、
+  OptionCards/Choice 孤儿拉伸、Gallery 末行拉满、Board 列被压缩；新增
+  `shared/logic/layout.test.ts` 6 项，`npm test` 20 files / 200 tests 通过，typecheck / build 通过。
 - 截图是 1280×813 原始整页捕获的裁剪版（原始整页含左侧 DSH 边栏，未入库）。
