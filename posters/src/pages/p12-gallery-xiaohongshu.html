@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>12 gallery - xiaohongshu</title>
+<link rel="stylesheet" href="../poster.css">
+<style>
+  .p12 .title { font-size: 36px; letter-spacing: -1.1px; margin-top: 15px; }
+  .p12 .title em { font-style: normal; color: var(--green); }
+  .p12 .stats { display: flex; gap: 8px; margin-top: 14px; }
+  .p12 .stat {
+    flex: 1;
+    border-radius: 12px;
+    border: 1px solid rgba(20, 22, 21, 0.08);
+    background: rgba(255, 255, 255, 0.76);
+    padding: 10px 13px 9px;
+    box-shadow: 0 4px 10px rgba(15, 23, 20, 0.03);
+  }
+  .p12 .stat .n { font-size: 31px; line-height: 1.05; font-weight: 800; letter-spacing: -1px; color: var(--green); font-variant-numeric: tabular-nums; }
+  .p12 .stat .l { margin-top: 3px; font-size: 10px; font-weight: 700; color: #3F4C46; }
+  .p12 .stat .s { margin-top: 1px; font-size: 8.5px; color: #8A9790; }
+
+  .term {
+    margin-top: 13px;
+    border-radius: 13px;
+    background: #141716;
+    border: 1px solid rgba(0, 0, 0, 0.35);
+    box-shadow: 0 18px 40px rgba(15, 23, 20, 0.28), 0 2px 5px rgba(15, 23, 20, 0.14);
+    overflow: hidden;
+  }
+  .term .bar { height: 27px; display: flex; align-items: center; gap: 6px; padding: 0 12px; background: #1D2220; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+  .term .bar i { width: 8px; height: 8px; border-radius: 50%; display: block; }
+  .term .bar i:nth-child(1) { background: #FF5F57; }
+  .term .bar i:nth-child(2) { background: #FEBC2E; }
+  .term .bar i:nth-child(3) { background: #28C840; }
+  .term .bar span { margin-left: 6px; font-size: 8.5px; color: #6E7C74; font-weight: 600; letter-spacing: 0.3px; font-family: "SF Mono", Menlo, monospace; }
+  .term .body { padding: 12px 14px 11px; }
+  .term .line { display: flex; align-items: baseline; gap: 7px; }
+  .term .pr { color: #5FD08E; font-size: 12px; font-weight: 700; font-family: "SF Mono", Menlo, monospace; }
+  .term .cmd { font-family: "SF Mono", Menlo, Monaco, Consolas, monospace; font-size: 11px; color: #E9F0EB; letter-spacing: -0.2px; white-space: nowrap; line-height: 1.5; }
+  .term .cmd b { color: #7FE7AC; font-weight: 600; }
+  .term .out { margin-top: 8px; display: flex; align-items: center; gap: 6px; font-family: "SF Mono", Menlo, monospace; font-size: 8.8px; color: #9BE9B9; }
+
+  .entries { margin-top: 11px; display: flex; flex-direction: column; gap: 6px; }
+  .entry {
+    display: flex; align-items: center; gap: 10px;
+    border: 1px solid rgba(20, 22, 21, 0.07);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.78);
+    padding: 8px 11px;
+    font-size: 10.5px;
+    color: #39463F;
+  }
+  .entry .k {
+    font-family: "SF Mono", Menlo, monospace;
+    font-size: 10px; font-weight: 700; color: #1B6A43;
+    background: rgba(32, 116, 74, 0.08);
+    border: 1px solid rgba(32, 116, 74, 0.13);
+    border-radius: 6px;
+    padding: 2px 6px;
+    white-space: nowrap;
+  }
+  .entry .d { color: #43514A; font-weight: 600; }
+  .entry .ar { margin-left: auto; color: #9BA8A1; font-size: 15px; line-height: 1; }
+
+
+  .groups {
+    margin-top: 13px;
+    border-radius: 13px;
+    border: 1px solid rgba(20, 22, 21, 0.08);
+    background: rgba(255, 255, 255, 0.76);
+    padding: 11px 12px 12px;
+    box-shadow: 0 4px 10px rgba(15, 23, 20, 0.03);
+  }
+  .ghead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .ghead span:first-child { font-size: 11px; font-weight: 800; color: #1B6A43; letter-spacing: 0.02em; }
+  .ghead span:last-child { font-size: 9px; font-weight: 600; color: #7A8880; }
+  .ggrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-top: 9px; }
+  .g {
+    display: flex; align-items: center; justify-content: space-between; gap: 3px;
+    border: 1px solid rgba(20, 22, 21, 0.07);
+    border-radius: 8px;
+    background: #fff;
+    padding: 6px 7px;
+  }
+  .g span { font-size: 9.5px; font-weight: 700; color: #3F4C46; white-space: nowrap; }
+  .g b { font-size: 15px; line-height: 1; font-weight: 800; color: var(--green); font-variant-numeric: tabular-nums; }
+
+  .takeaway {
+    display: flex; align-items: center; gap: 8px;
+    margin-top: 12px;
+    padding: 8px 11px;
+    border: 1px solid rgba(35, 153, 86, 0.15);
+    border-radius: 10px;
+    background: rgba(35, 153, 86, 0.07);
+    color: #1B6A43;
+    font-size: 10.5px;
+    font-weight: 700;
+  }
+  .tk-dot { width: 6px; height: 6px; border-radius: 50%; background: #239956; flex: none; }
+
+  .allnew { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 5px; }
+  .allnew span {
+    display: inline-flex; align-items: center; height: 20px; padding: 0 8px;
+    border-radius: 999px;
+    background: rgba(35, 153, 86, 0.07);
+    border: 1px solid rgba(35, 153, 86, 0.15);
+    color: #1B6A43;
+    font-size: 9px; font-weight: 600;
+  }
+  .p12 .foot {
+    margin-top: auto;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 10px; color: #7F8C85; font-weight: 600;
+  }
+  .p12 .foot b { color: #1B6A43; }
+</style>
+</head>
+<body>
+<div class="page p12">
+
+  <!-- 右上角账号角标（与左侧 tag 同一行；头像由 CSS 裁圆） -->
+  <div class="poster-brand" aria-label="牛马集结">
+    <img class="avatar" src="../assets/niuma-avatar.png" alt="牛马集结头像">
+    <span class="name">牛马集结</span>
+  </div>
+  <div class="tag"><i class="dot"></i>生成式交互 UI · 收藏版</div>
+  <h1 class="title">94 个组件，<br><em>185 个实时示例</em></h1>
+  <p class="sub" style="margin-top:9px">把 AI 的文字回答，变成能点、能拖、能重算的卡片</p>
+
+  <div class="stats">
+    <div class="stat"><div class="n">94</div><div class="l">个组件</div><div class="s">10 个分组</div></div>
+    <div class="stat"><div class="n">185</div><div class="l">个实时示例</div><div class="s">点开就能玩</div></div>
+    <div class="stat"><div class="n">194</div><div class="l">项测试通过</div><div class="s">19 个文件</div></div>
+  </div>
+
+  <div class="groups">
+    <div class="ghead"><span>10 个分组</span><span>从排版到证据，一整套都能用</span></div>
+    <div class="ggrid">
+      <div class="g"><span>布局</span><b>9</b></div>
+      <div class="g"><span>内容</span><b>13</b></div>
+      <div class="g"><span>媒体</span><b>6</b></div>
+      <div class="g"><span>数据</span><b>17</b></div>
+      <div class="g"><span>输入</span><b>19</b></div>
+      <div class="g"><span>小组件</span><b>4</b></div>
+      <div class="g"><span>项目</span><b>6</b></div>
+      <div class="g"><span>开发</span><b>9</b></div>
+      <div class="g"><span>管理</span><b>7</b></div>
+      <div class="g"><span>证据</span><b>4</b></div>
+    </div>
+  </div>
+
+  <div class="takeaway">
+    <span class="tk-dot"></span>
+    <span>不只看看：拖滑块、勾选项、写批注、转 3D，答案在原地互动</span>
+  </div>
+
+  <div class="allnew">
+    <span>EChart</span><span>Mermaid</span><span>Scene3D</span><span>Math</span><span>When</span><span>Visual</span><span>Checklist 必填</span><span>深浅双主题</span>
+  </div>
+
+  <div class="foot">
+    <span>生成式交互 UI · 收藏版</span>
+    <span>先收藏，慢慢逛 94 个组件</span>
+  </div>
+
+  <div class="pager">
+    <span class="brand"><i></i>生成式交互 UI 笔记</span>
+    <span class="idx"><b>12</b> / 12</span>
+  </div>
+</div>
+</body>
+</html>

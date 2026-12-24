@@ -2,6 +2,7 @@ import { Icon } from "@getpaseo/plugin/client/react-native";
 import React, { useContext, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { finiteNumber, list, nodes, optionalText, text, type Props } from "../../shared/logic/values";
+import { useGridColumns } from "./grid-layout";
 import { isButtonLike, RenderNode, RenderNodes } from "../node-renderer";
 import { CardDepthContext, propsKey, usePersistedState, useUiRuntime } from "../runtime";
 
@@ -46,14 +47,18 @@ export function Card({ props }: { props: Props }) {
 export function Row({ props }: { props: Props }) {
   const { compact } = useUiRuntime();
   const children = nodes(props.children);
+  const gap = compact ? 8 : 12;
+  const { columns, onLayout } = useGridColumns(children.length, 160, gap, { compact });
   // Equal columns suit content; a row of buttons reads as one group instead.
   if (children.length > 0 && children.every(isButtonLike)) return <RenderNodes nodes={children} />;
   return (
     <View
+      onLayout={onLayout}
       style={{
-        flexDirection: compact ? "column" : "row",
-        flexWrap: "wrap",
-        gap: compact ? 8 : 12,
+        display: "grid",
+        gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+        gridAutoRows: "1fr",
+        gap,
         alignItems: "stretch",
       }}
     >
@@ -61,10 +66,9 @@ export function Row({ props }: { props: Props }) {
         <View
           key={`${child.key}:${idx}`}
           style={{
-            ...(compact ? { width: "100%" } : { flex: 1, minWidth: 160 }),
-            // The flex row stretches this wrapper to the tallest cell, but a
-            // column-flex child would only be its content height. A one-cell
-            // grid keeps cards / metrics inside a Row equal height.
+            minWidth: 0,
+            // The outer grid stretches this cell to the tallest item and the
+            // inner one-cell grid makes the component fill the cell.
             display: "grid",
             gridTemplateColumns: "minmax(0, 1fr)",
             alignItems: "stretch",
@@ -91,23 +95,30 @@ export function Grid({ props }: { props: Props }) {
   const { compact } = useUiRuntime();
   const children = nodes(props.children);
   const requestedCols = finiteNumber(props.columns);
-  const cols = compact ? 1 : Math.max(1, Math.min(4, requestedCols ? Math.round(requestedCols) : 2));
-  const rows: typeof children[] = [];
-  for (let i = 0; i < children.length; i += cols) {
-    rows.push(children.slice(i, i + cols));
-  }
+  const wanted = compact ? 1 : Math.max(1, Math.min(4, requestedCols ? Math.round(requestedCols) : 2));
+  // Do not open empty tracks when the caller asks for more columns than items.
+  const cols = Math.max(1, Math.min(wanted, children.length));
   return (
-    <View style={{ gap: compact ? 8 : 10 }}>
-      {rows.map((row, rIdx) => (
-        <View key={rIdx} style={{ flexDirection: compact ? "column" : "row", gap: compact ? 8 : 10 }}>
-          {row.map((child, cIdx) => (
-            <View
-              key={`${child.key}:${cIdx}`}
-              style={{ flex: 1, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", alignItems: "stretch" }}
-            >
-              <RenderNode node={child} />
-            </View>
-          ))}
+    <View
+      style={{
+        display: "grid",
+        gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+        gridAutoRows: "1fr",
+        gap: compact ? 8 : 10,
+        alignItems: "stretch",
+      }}
+    >
+      {children.map((child, idx) => (
+        <View
+          key={`${child.key}:${idx}`}
+          style={{
+            minWidth: 0,
+            display: "grid",
+            gridTemplateColumns: "minmax(0, 1fr)",
+            alignItems: "stretch",
+          }}
+        >
+          <RenderNode node={child} />
         </View>
       ))}
     </View>
@@ -149,6 +160,7 @@ export function Tabs({ props }: { props: Props }) {
                   paddingHorizontal: 10,
                   paddingVertical: 5,
                   borderRadius: 6,
+                  flexShrink: 0,
                   backgroundColor: active ? theme.colors.surface2 : "transparent",
                 }}
               >
@@ -245,7 +257,18 @@ export function Carousel({ props }: { props: Props }) {
     <ScrollView horizontal showsHorizontalScrollIndicator={!compact}>
       <View style={{ flexDirection: "row", gap: 12, paddingVertical: 2 }}>
         {children.map((child, idx) => (
-          <View key={`${child.key}:${idx}`} style={{ width: compact ? 260 : 320 }}>
+          <View
+            key={`${child.key}:${idx}`}
+            style={{
+              width: compact ? 260 : 320,
+              flexShrink: 0,
+              // Same one-cell grid trick as Row: the horizontal strip stretches
+              // the slot to the tallest slide, and the card fills the slot.
+              display: "grid",
+              gridTemplateColumns: "minmax(0, 1fr)",
+              alignItems: "stretch",
+            }}
+          >
             <RenderNode node={child} />
           </View>
         ))}

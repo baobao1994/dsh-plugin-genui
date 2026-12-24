@@ -46,6 +46,7 @@ import { ErrorLine, RenderNodes, type GroupedButton } from "../node-renderer";
 import { DISMISSED_ANSWER } from "../../shared/logic/answer";
 import { propsKey, useUiRuntime } from "../runtime";
 import { useItemFeedback } from "./feedback";
+import { useGridColumns } from "./grid-layout";
 import { LoadedImageView } from "./content";
 
 function FieldLabel({ label, value }: { label: string | null; value?: string }) {
@@ -275,18 +276,21 @@ export function Toggle({ props }: { props: Props }) {
 
 export function Choice({ props }: { props: Props }) {
   const { theme, setValue } = useUiRuntime();
-  const binding = isBinding(props.value) ? props.value : null;
-  if (!binding) return <ErrorLine message="Choice expects a $state binding" />;
   const options = list(props.options).filter(isScalar);
   const label = optionalText(props.label);
+  const { columns, onLayout } = useGridColumns(options.length, 72, 6);
+  const binding = isBinding(props.value) ? props.value : null;
+  if (!binding) return <ErrorLine message="Choice expects a $state binding" />;
 
   return (
     <View style={{ gap: 6 }}>
       <FieldLabel label={label} />
       <View
+        onLayout={onLayout}
         style={{
-          flexDirection: "row",
-          flexWrap: "wrap",
+          display: "grid",
+          gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+          gridAutoRows: "1fr",
           gap: 6,
           backgroundColor: theme.colors.surface2,
           padding: 4,
@@ -301,13 +305,13 @@ export function Choice({ props }: { props: Props }) {
               accessibilityRole="button"
               onPress={() => setValue(binding.name, opt)}
               style={{
-                flex: 1,
-                minWidth: 72,
+                minWidth: 0,
                 paddingHorizontal: 10,
                 paddingVertical: 6,
                 borderRadius: 6,
                 backgroundColor: active ? theme.colors.accent : "transparent",
                 alignItems: "center",
+                justifyContent: "center",
               }}
             >
               <Text
@@ -709,8 +713,9 @@ export function OptionCards({ props }: { props: Props }) {
   const { theme, compact, setValue } = useUiRuntime();
   const feedback = useItemFeedback(`options:${propsKey(props.options)}`, { comments: props.comments === true, editable: false });
   const binding = isBinding(props.value) ? props.value : null;
-  if (!binding) return <ErrorLine message="OptionCards expects a $state binding" />;
   const options = cardOptions(props.options);
+  const { columns, onLayout } = useGridColumns(options?.length ?? 0, 150, 8, { compact });
+  if (!binding) return <ErrorLine message="OptionCards expects a $state binding" />;
   if (!options) return <ErrorLine message="OptionCards expects a list of options" />;
   const label = optionalText(props.label);
   const isMulti = Array.isArray(binding.value);
@@ -720,7 +725,16 @@ export function OptionCards({ props }: { props: Props }) {
   return (
     <View style={{ gap: 6 }}>
       <FieldLabel label={label} />
-      <View style={{ flexDirection: compact ? "column" : "row", flexWrap: "wrap", gap: 8 }}>
+      <View
+        onLayout={onLayout}
+        style={{
+          display: "grid",
+          gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+          gridAutoRows: "1fr",
+          gap: 8,
+          alignItems: "stretch",
+        }}
+      >
         {options.map((opt, idx) => {
           const selected = isMulti ? pickedList.includes(opt.value) : binding.value === opt.value;
           const iconName = opt.icon ? resolveIconName(opt.icon) ?? opt.icon : null;
@@ -728,8 +742,7 @@ export function OptionCards({ props }: { props: Props }) {
             <View
               key={idx}
               style={{
-                flex: compact ? undefined : 1,
-                minWidth: 150,
+                minWidth: 0,
                 borderRadius: 10,
                 borderWidth: selected ? 1.5 : StyleSheet.hairlineWidth,
                 borderColor: selected ? theme.colors.foregroundMuted : theme.colors.border,

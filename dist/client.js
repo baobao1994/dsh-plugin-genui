@@ -288653,7 +288653,7 @@ __export(client_exports, {
   name: () => name
 });
 module.exports = __toCommonJS(client_exports);
-var import_react28 = require("react");
+var import_react29 = require("react");
 
 // shared/logic/reply.ts
 function composeReply(queued, last) {
@@ -291668,7 +291668,7 @@ function SettingsAction({
 }
 
 // client/live-ui.tsx
-var import_react25 = require("react");
+var import_react26 = require("react");
 
 // shared/core/catalog.ts
 var TONES = ["neutral", "good", "warn", "bad", "info"];
@@ -322611,7 +322611,7 @@ function MathBlock({ props }) {
 }
 
 // client/components/inputs.tsx
-var import_react18 = __toESM(require("react"), 1);
+var import_react19 = __toESM(require("react"), 1);
 
 // shared/logic/choose-logic.ts
 function field4(value2) {
@@ -322766,6 +322766,36 @@ async function answerThenDeliver(previous, text11, setAnswer, deliver) {
     setAnswer(previous);
     throw cause;
   }
+}
+
+// client/components/grid-layout.ts
+var import_react18 = require("react");
+
+// shared/logic/layout.ts
+function balancedGridColumns(count4, availableWidth, minCell, gap, maxColumns) {
+  const safeCount = Number.isFinite(count4) ? Math.max(1, Math.floor(count4)) : 1;
+  const safeGap = Number.isFinite(gap) ? Math.max(0, gap) : 0;
+  const safeMin = Number.isFinite(minCell) && minCell > 0 ? minCell : 1;
+  const requestedMax = maxColumns === void 0 || !Number.isFinite(maxColumns) ? safeCount : Math.floor(maxColumns);
+  const cap = Math.max(1, Math.min(safeCount, requestedMax));
+  if (!Number.isFinite(availableWidth) || availableWidth <= 0) {
+    return Math.max(1, Math.min(cap, safeCount <= 3 ? safeCount : 2));
+  }
+  const fits = Math.floor((availableWidth + safeGap) / (safeMin + safeGap));
+  let columns2 = Math.max(1, Math.min(cap, fits));
+  while (columns2 > 2 && safeCount % columns2 === 1) columns2 -= 1;
+  return columns2;
+}
+
+// client/components/grid-layout.ts
+function useGridColumns(count4, minCell, gap, options = {}) {
+  const [width, setWidth] = (0, import_react18.useState)(0);
+  const onLayout = (0, import_react18.useCallback)((event) => {
+    const next = Math.floor(event.nativeEvent.layout.width);
+    if (next > 0) setWidth((previous) => previous === next ? previous : next);
+  }, []);
+  const columns2 = options.compact ? 1 : balancedGridColumns(count4, width, minCell, gap, options.maxColumns);
+  return { columns: columns2, onLayout };
 }
 
 // client/components/inputs.tsx
@@ -322985,18 +323015,21 @@ function Toggle({ props }) {
 }
 function Choice({ props }) {
   const { theme: theme42, setValue } = useUiRuntime();
-  const binding = isBinding(props.value) ? props.value : null;
-  if (!binding) return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(ErrorLine, { message: "Choice expects a $state binding" });
   const options = list(props.options).filter(isScalar);
   const label16 = optionalText(props.label);
+  const { columns: columns2, onLayout } = useGridColumns(options.length, 72, 6);
+  const binding = isBinding(props.value) ? props.value : null;
+  if (!binding) return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(ErrorLine, { message: "Choice expects a $state binding" });
   return /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(View, { style: { gap: 6 }, children: [
     /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(FieldLabel, { label: label16 }),
     /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
       View,
       {
+        onLayout,
         style: {
-          flexDirection: "row",
-          flexWrap: "wrap",
+          display: "grid",
+          gridTemplateColumns: `repeat(${columns2}, minmax(0, 1fr))`,
+          gridAutoRows: "1fr",
           gap: 6,
           backgroundColor: theme42.colors.surface2,
           padding: 4,
@@ -323010,13 +323043,13 @@ function Choice({ props }) {
               accessibilityRole: "button",
               onPress: () => setValue(binding.name, opt),
               style: {
-                flex: 1,
-                minWidth: 72,
+                minWidth: 0,
                 paddingHorizontal: 10,
                 paddingVertical: 6,
                 borderRadius: 6,
                 backgroundColor: active ? theme42.colors.accent : "transparent",
-                alignItems: "center"
+                alignItems: "center",
+                justifyContent: "center"
               },
               children: /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
                 Text,
@@ -323212,7 +323245,7 @@ function Checklist({ props }) {
 function ListEditor({ props }) {
   const { theme: theme42, setValue } = useUiRuntime();
   const binding = isBinding(props.value) ? props.value : null;
-  const [draft4, setDraft] = (0, import_react18.useState)("");
+  const [draft4, setDraft] = (0, import_react19.useState)("");
   if (!binding) return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(ErrorLine, { message: "ListEditor expects a $state binding" });
   const items = Array.isArray(binding.value) ? binding.value : [];
   const label16 = optionalText(props.label);
@@ -323384,8 +323417,9 @@ function OptionCards({ props }) {
   const { theme: theme42, compact, setValue } = useUiRuntime();
   const feedback = useItemFeedback(`options:${propsKey(props.options)}`, { comments: props.comments === true, editable: false });
   const binding = isBinding(props.value) ? props.value : null;
-  if (!binding) return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(ErrorLine, { message: "OptionCards expects a $state binding" });
   const options = cardOptions(props.options);
+  const { columns: columns2, onLayout } = useGridColumns(options?.length ?? 0, 150, 8, { compact });
+  if (!binding) return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(ErrorLine, { message: "OptionCards expects a $state binding" });
   if (!options) return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(ErrorLine, { message: "OptionCards expects a list of options" });
   const label16 = optionalText(props.label);
   const isMulti = Array.isArray(binding.value);
@@ -323393,52 +323427,64 @@ function OptionCards({ props }) {
   const allValues = options.map((o) => o.value);
   return /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(View, { style: { gap: 6 }, children: [
     /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(FieldLabel, { label: label16 }),
-    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(View, { style: { flexDirection: compact ? "column" : "row", flexWrap: "wrap", gap: 8 }, children: options.map((opt, idx) => {
-      const selected = isMulti ? pickedList.includes(opt.value) : binding.value === opt.value;
-      const iconName = opt.icon ? resolveIconName(opt.icon) ?? opt.icon : null;
-      return /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(
-        View,
-        {
-          style: {
-            flex: compact ? void 0 : 1,
-            minWidth: 150,
-            borderRadius: 10,
-            borderWidth: selected ? 1.5 : StyleSheet.hairlineWidth,
-            borderColor: selected ? theme42.colors.foregroundMuted : theme42.colors.border,
-            backgroundColor: theme42.colors.surface2,
-            padding: 10,
-            gap: 6
-          },
-          children: [
-            /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(
-              Pressable,
-              {
-                accessibilityRole: isMulti ? "checkbox" : "radio",
-                accessibilityState: { checked: selected },
-                onPress: () => {
-                  if (isMulti) {
-                    setValue(binding.name, togglePick(pickedList, opt.value, allValues));
-                  } else {
-                    setValue(binding.name, opt.value);
-                  }
-                },
-                style: { gap: 6 },
-                children: [
-                  opt.image ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(LoadedImageView, { src: opt.image, alt: opt.title, height: 100, zoomable: false }) : null,
-                  /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(View, { style: { flexDirection: "row", alignItems: "center", gap: 6 }, children: [
-                    iconName ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Icon2, { name: iconName, size: 15, color: theme42.colors.accent }) : null,
-                    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Text, { style: { color: theme42.colors.foreground, fontSize: 13, fontWeight: "600", flex: 1 }, children: opt.title })
-                  ] }),
-                  opt.detail ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Text, { style: { color: theme42.colors.foregroundMuted, fontSize: 12 }, children: /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(InlineMarkdown, { text: opt.detail, theme: theme42 }) }) : null
-                ]
-              }
-            ),
-            feedback.controls(idx, `option "${opt.title}"`, {})
-          ]
+    /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(
+      View,
+      {
+        onLayout,
+        style: {
+          display: "grid",
+          gridTemplateColumns: `repeat(${columns2}, minmax(0, 1fr))`,
+          gridAutoRows: "1fr",
+          gap: 8,
+          alignItems: "stretch"
         },
-        idx
-      );
-    }) })
+        children: options.map((opt, idx) => {
+          const selected = isMulti ? pickedList.includes(opt.value) : binding.value === opt.value;
+          const iconName = opt.icon ? resolveIconName(opt.icon) ?? opt.icon : null;
+          return /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(
+            View,
+            {
+              style: {
+                minWidth: 0,
+                borderRadius: 10,
+                borderWidth: selected ? 1.5 : StyleSheet.hairlineWidth,
+                borderColor: selected ? theme42.colors.foregroundMuted : theme42.colors.border,
+                backgroundColor: theme42.colors.surface2,
+                padding: 10,
+                gap: 6
+              },
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(
+                  Pressable,
+                  {
+                    accessibilityRole: isMulti ? "checkbox" : "radio",
+                    accessibilityState: { checked: selected },
+                    onPress: () => {
+                      if (isMulti) {
+                        setValue(binding.name, togglePick(pickedList, opt.value, allValues));
+                      } else {
+                        setValue(binding.name, opt.value);
+                      }
+                    },
+                    style: { gap: 6 },
+                    children: [
+                      opt.image ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(LoadedImageView, { src: opt.image, alt: opt.title, height: 100, zoomable: false }) : null,
+                      /* @__PURE__ */ (0, import_jsx_runtime12.jsxs)(View, { style: { flexDirection: "row", alignItems: "center", gap: 6 }, children: [
+                        iconName ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Icon2, { name: iconName, size: 15, color: theme42.colors.accent }) : null,
+                        /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Text, { style: { color: theme42.colors.foreground, fontSize: 13, fontWeight: "600", flex: 1 }, children: opt.title })
+                      ] }),
+                      opt.detail ? /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(Text, { style: { color: theme42.colors.foregroundMuted, fontSize: 12 }, children: /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(InlineMarkdown, { text: opt.detail, theme: theme42 }) }) : null
+                    ]
+                  }
+                ),
+                feedback.controls(idx, `option "${opt.title}"`, {})
+              ]
+            },
+            idx
+          );
+        })
+      }
+    )
   ] });
 }
 function Swatches({ props }) {
@@ -323492,14 +323538,14 @@ function Swatches({ props }) {
 }
 function EditableTable({ props }) {
   const { theme: theme42, setValue } = useUiRuntime();
-  const [containerWidth, setContainerWidth] = (0, import_react18.useState)(0);
+  const [containerWidth, setContainerWidth] = (0, import_react19.useState)(0);
   const binding = isBinding(props.value) ? props.value : null;
   if (!binding) return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(ErrorLine, { message: "EditableTable expects a $state binding" });
   const rows4 = tableRows2(binding.value);
   if (rows4 === null) return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(ErrorLine, { message: "EditableTable state must be a list of objects" });
   const columns2 = tableColumns(props.columns, rows4);
   const label16 = optionalText(props.label);
-  const colWidths = (0, import_react18.useMemo)(
+  const colWidths = (0, import_react19.useMemo)(
     () => computeFixedColumnWidths(columns2.length, 130, containerWidth, 36),
     [columns2.length, containerWidth]
   );
@@ -323685,7 +323731,7 @@ function Button({ props }) {
   );
 }
 function ButtonGroup({ buttons }) {
-  return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(View, { style: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" }, children: buttons.map((b) => /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(import_react18.default.Fragment, { children: b.element }, b.key)) });
+  return /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(View, { style: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" }, children: buttons.map((b) => /* @__PURE__ */ (0, import_jsx_runtime12.jsx)(import_react19.default.Fragment, { children: b.element }, b.key)) });
 }
 function Form({ props }) {
   const { theme: theme42, run: run7, answer: answer2, dismiss } = useUiRuntime();
@@ -323819,11 +323865,11 @@ function CheckBox({ checked: checked3 }) {
 }
 
 // client/components/layout.tsx
-var import_react19 = require("react");
+var import_react20 = require("react");
 var import_jsx_runtime13 = require("react/jsx-runtime");
 function Card({ props }) {
   const { theme: theme42, compact } = useUiRuntime();
-  const depth2 = (0, import_react19.useContext)(CardDepthContext);
+  const depth2 = (0, import_react20.useContext)(CardDepthContext);
   const title = optionalText(props.title);
   const children3 = nodes(props.children);
   return /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(CardDepthContext.Provider, { value: depth2 + 1, children: /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(
@@ -323858,24 +323904,27 @@ function Card({ props }) {
 function Row({ props }) {
   const { compact } = useUiRuntime();
   const children3 = nodes(props.children);
+  const gap = compact ? 8 : 12;
+  const { columns: columns2, onLayout } = useGridColumns(children3.length, 160, gap, { compact });
   if (children3.length > 0 && children3.every(isButtonLike)) return /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(RenderNodes, { nodes: children3 });
   return /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
     View,
     {
+      onLayout,
       style: {
-        flexDirection: compact ? "column" : "row",
-        flexWrap: "wrap",
-        gap: compact ? 8 : 12,
+        display: "grid",
+        gridTemplateColumns: `repeat(${columns2}, minmax(0, 1fr))`,
+        gridAutoRows: "1fr",
+        gap,
         alignItems: "stretch"
       },
       children: children3.map((child2, idx) => /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
         View,
         {
           style: {
-            ...compact ? { width: "100%" } : { flex: 1, minWidth: 160 },
-            // The flex row stretches this wrapper to the tallest cell, but a
-            // column-flex child would only be its content height. A one-cell
-            // grid keeps cards / metrics inside a Row equal height.
+            minWidth: 0,
+            // The outer grid stretches this cell to the tallest item and the
+            // inner one-cell grid makes the component fill the cell.
             display: "grid",
             gridTemplateColumns: "minmax(0, 1fr)",
             alignItems: "stretch"
@@ -323896,19 +323945,33 @@ function Grid3({ props }) {
   const { compact } = useUiRuntime();
   const children3 = nodes(props.children);
   const requestedCols = finiteNumber(props.columns);
-  const cols = compact ? 1 : Math.max(1, Math.min(4, requestedCols ? Math.round(requestedCols) : 2));
-  const rows4 = [];
-  for (let i3 = 0; i3 < children3.length; i3 += cols) {
-    rows4.push(children3.slice(i3, i3 + cols));
-  }
-  return /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(View, { style: { gap: compact ? 8 : 10 }, children: rows4.map((row3, rIdx) => /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(View, { style: { flexDirection: compact ? "column" : "row", gap: compact ? 8 : 10 }, children: row3.map((child2, cIdx) => /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
+  const wanted = compact ? 1 : Math.max(1, Math.min(4, requestedCols ? Math.round(requestedCols) : 2));
+  const cols = Math.max(1, Math.min(wanted, children3.length));
+  return /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
     View,
     {
-      style: { flex: 1, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", alignItems: "stretch" },
-      children: /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(RenderNode, { node: child2 })
-    },
-    `${child2.key}:${cIdx}`
-  )) }, rIdx)) });
+      style: {
+        display: "grid",
+        gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+        gridAutoRows: "1fr",
+        gap: compact ? 8 : 10,
+        alignItems: "stretch"
+      },
+      children: children3.map((child2, idx) => /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
+        View,
+        {
+          style: {
+            minWidth: 0,
+            display: "grid",
+            gridTemplateColumns: "minmax(0, 1fr)",
+            alignItems: "stretch"
+          },
+          children: /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(RenderNode, { node: child2 })
+        },
+        `${child2.key}:${idx}`
+      ))
+    }
+  );
 }
 function Tabs({ props }) {
   const { theme: theme42 } = useUiRuntime();
@@ -323943,6 +324006,7 @@ function Tabs({ props }) {
                 paddingHorizontal: 10,
                 paddingVertical: 5,
                 borderRadius: 6,
+                flexShrink: 0,
                 backgroundColor: active ? theme42.colors.surface2 : "transparent"
               },
               children: /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
@@ -323970,7 +324034,7 @@ function Details({ props }) {
   const title = text(props.title);
   const children3 = nodes(props.children);
   const initialOpen = props.open === true;
-  const [open2, setOpen] = (0, import_react19.useState)(initialOpen);
+  const [open2, setOpen] = (0, import_react20.useState)(initialOpen);
   return /* @__PURE__ */ (0, import_jsx_runtime13.jsxs)(
     View,
     {
@@ -324040,7 +324104,22 @@ function Divider() {
 function Carousel({ props }) {
   const { compact } = useUiRuntime();
   const children3 = nodes(props.children);
-  return /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(ScrollView, { horizontal: true, showsHorizontalScrollIndicator: !compact, children: /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(View, { style: { flexDirection: "row", gap: 12, paddingVertical: 2 }, children: children3.map((child2, idx) => /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(View, { style: { width: compact ? 260 : 320 }, children: /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(RenderNode, { node: child2 }) }, `${child2.key}:${idx}`)) }) });
+  return /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(ScrollView, { horizontal: true, showsHorizontalScrollIndicator: !compact, children: /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(View, { style: { flexDirection: "row", gap: 12, paddingVertical: 2 }, children: children3.map((child2, idx) => /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(
+    View,
+    {
+      style: {
+        width: compact ? 260 : 320,
+        flexShrink: 0,
+        // Same one-cell grid trick as Row: the horizontal strip stretches
+        // the slot to the tallest slide, and the card fills the slot.
+        display: "grid",
+        gridTemplateColumns: "minmax(0, 1fr)",
+        alignItems: "stretch"
+      },
+      children: /* @__PURE__ */ (0, import_jsx_runtime13.jsx)(RenderNode, { node: child2 })
+    },
+    `${child2.key}:${idx}`
+  )) }) });
 }
 function When({ props }) {
   const condition = props.condition;
@@ -324050,7 +324129,7 @@ function When({ props }) {
 }
 
 // client/components/media.tsx
-var import_react20 = require("react");
+var import_react21 = require("react");
 
 // shared/logic/mapMath.ts
 var TILE_SIZE = 256;
@@ -324195,8 +324274,8 @@ function GalleryLightbox({
 }) {
   const { loadImage } = useUiRuntime();
   const found = useImageSearch(item.query ?? "");
-  const [loaded2, setLoaded] = (0, import_react20.useState)(null);
-  (0, import_react20.useEffect)(() => {
+  const [loaded2, setLoaded] = (0, import_react21.useState)(null);
+  (0, import_react21.useEffect)(() => {
     if (item.query || !item.src || !loadImage) return;
     let live = true;
     void loadImage(item.src).then((res) => {
@@ -324208,7 +324287,7 @@ function GalleryLightbox({
   }, [item.query, item.src, loadImage]);
   const result = item.query ? found === null ? null : found.ok ? { ok: true, url: found.image.url } : found : loaded2;
   const failed2 = result !== null && !result.ok;
-  (0, import_react20.useEffect)(() => {
+  (0, import_react21.useEffect)(() => {
     if (failed2) onClose();
   }, [failed2, onClose]);
   if (result === null || !result.ok) return null;
@@ -324218,7 +324297,7 @@ function Gallery({ props }) {
   const { theme: theme42, compact } = useUiRuntime();
   const rawItems = list(props.images);
   const cols = compact ? 1 : Math.max(1, Math.min(4, finiteNumber(props.columns) ?? 2));
-  const [selected, setSelected] = (0, import_react20.useState)(
+  const [selected, setSelected] = (0, import_react21.useState)(
     null
   );
   const items = rawItems.map((item) => {
@@ -324233,26 +324312,36 @@ function Gallery({ props }) {
     }
     return { src: void 0, query: void 0, caption: null };
   });
-  const rows4 = [];
-  for (let i3 = 0; i3 < items.length; i3 += cols) rows4.push(items.slice(i3, i3 + cols));
+  const gridCols = Math.max(1, Math.min(cols, items.length));
   return /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(View, { style: { gap: 8 }, children: [
-    rows4.map((row3, rIdx) => /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(View, { style: { flexDirection: compact ? "column" : "row", gap: 8 }, children: row3.map((item, cIdx) => /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
-      Pressable,
+    /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+      View,
       {
-        onPress: () => setSelected(item),
         style: {
-          flex: 1,
-          borderRadius: 8,
-          borderWidth: StyleSheet.hairlineWidth,
-          borderColor: theme42.colors.border,
-          backgroundColor: theme42.colors.surface2,
-          padding: 8,
-          gap: 4
+          display: "grid",
+          gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))`,
+          gap: 8,
+          alignItems: "stretch"
         },
-        children: item.query ? /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(ImageSearch, { props: { query: item.query, alt: item.caption ?? item.query } }) : item.src ? /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(LoadedImageView, { src: item.src, alt: item.caption, height: 150, zoomable: false }) : null
-      },
-      cIdx
-    )) }, rIdx)),
+        children: items.map((item, idx) => /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(
+          Pressable,
+          {
+            onPress: () => setSelected(item),
+            style: {
+              minWidth: 0,
+              borderRadius: 8,
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: theme42.colors.border,
+              backgroundColor: theme42.colors.surface2,
+              padding: 8,
+              gap: 4
+            },
+            children: item.query ? /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(ImageSearch, { props: { query: item.query, alt: item.caption ?? item.query } }) : item.src ? /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(LoadedImageView, { src: item.src, alt: item.caption, height: 150, zoomable: false }) : null
+          },
+          idx
+        ))
+      }
+    ),
     selected ? /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(GalleryLightbox, { item: selected, onClose: () => setSelected(null) }) : null
   ] });
 }
@@ -324261,7 +324350,7 @@ function MapView2({ props }) {
   const geocode = useGeocodePlace();
   const loadTile = useMapTileLoader();
   const route7 = props.route === true;
-  const places = (0, import_react20.useMemo)(
+  const places = (0, import_react21.useMemo)(
     () => list(props.places).flatMap((item) => {
       if (typeof item === "string") return [{ name: item, lat: null, lng: null, note: null }];
       const rec = asRecord(item);
@@ -324279,9 +324368,9 @@ function MapView2({ props }) {
     }),
     [props.places]
   );
-  const [resolved3, setResolved] = (0, import_react20.useState)([]);
-  const [geoError, setGeoError] = (0, import_react20.useState)(null);
-  (0, import_react20.useEffect)(() => {
+  const [resolved3, setResolved] = (0, import_react21.useState)([]);
+  const [geoError, setGeoError] = (0, import_react21.useState)(null);
+  (0, import_react21.useEffect)(() => {
     let live = true;
     async function run7() {
       const out2 = [];
@@ -324308,27 +324397,27 @@ function MapView2({ props }) {
       live = false;
     };
   }, [geocode, places]);
-  const [mapWidth, setMapWidth] = (0, import_react20.useState)(520);
-  const mapSize = (0, import_react20.useMemo)(() => ({ width: Math.max(280, mapWidth), height: 220 }), [mapWidth]);
-  const worldPoints = (0, import_react20.useMemo)(() => resolved3.map((p) => project(p.lat, p.lng)), [resolved3]);
-  const fitted3 = (0, import_react20.useMemo)(() => fitView(worldPoints, mapSize, 36, 15), [worldPoints, mapSize]);
-  const [customView, setCustomView] = (0, import_react20.useState)(null);
-  const [dragging, setDragging] = (0, import_react20.useState)(false);
-  (0, import_react20.useEffect)(() => {
+  const [mapWidth, setMapWidth] = (0, import_react21.useState)(520);
+  const mapSize = (0, import_react21.useMemo)(() => ({ width: Math.max(280, mapWidth), height: 220 }), [mapWidth]);
+  const worldPoints = (0, import_react21.useMemo)(() => resolved3.map((p) => project(p.lat, p.lng)), [resolved3]);
+  const fitted3 = (0, import_react21.useMemo)(() => fitView(worldPoints, mapSize, 36, 15), [worldPoints, mapSize]);
+  const [customView, setCustomView] = (0, import_react21.useState)(null);
+  const [dragging, setDragging] = (0, import_react21.useState)(false);
+  (0, import_react21.useEffect)(() => {
     setCustomView(null);
   }, [resolved3]);
-  const view = (0, import_react20.useMemo)(
+  const view = (0, import_react21.useMemo)(
     () => customView ? clampView(customView, mapSize) : fitted3,
     [customView, fitted3, mapSize]
   );
-  const viewRef = (0, import_react20.useRef)(view);
+  const viewRef = (0, import_react21.useRef)(view);
   viewRef.current = view;
-  const mapSizeRef = (0, import_react20.useRef)(mapSize);
+  const mapSizeRef = (0, import_react21.useRef)(mapSize);
   mapSizeRef.current = mapSize;
-  const mapRef = (0, import_react20.useRef)(null);
-  const dragRef = (0, import_react20.useRef)(null);
+  const mapRef = (0, import_react21.useRef)(null);
+  const dragRef = (0, import_react21.useRef)(null);
   const hasMap = resolved3.length > 0;
-  (0, import_react20.useEffect)(() => {
+  (0, import_react21.useEffect)(() => {
     const el2 = mapRef.current;
     if (!el2 || !hasMap) return;
     const onWheel = (event) => {
@@ -324362,17 +324451,17 @@ function MapView2({ props }) {
     dragRef.current = null;
     setDragging(false);
   };
-  const tiles = (0, import_react20.useMemo)(() => visibleTiles(view, mapSize, tileZoom(view)), [view, mapSize]);
-  const [tileData, setTileData] = (0, import_react20.useState)(/* @__PURE__ */ new Map());
-  const requestedRef = (0, import_react20.useRef)(/* @__PURE__ */ new Set());
-  const mountedRef = (0, import_react20.useRef)(true);
-  (0, import_react20.useEffect)(() => {
+  const tiles = (0, import_react21.useMemo)(() => visibleTiles(view, mapSize, tileZoom(view)), [view, mapSize]);
+  const [tileData, setTileData] = (0, import_react21.useState)(/* @__PURE__ */ new Map());
+  const requestedRef = (0, import_react21.useRef)(/* @__PURE__ */ new Set());
+  const mountedRef = (0, import_react21.useRef)(true);
+  (0, import_react21.useEffect)(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
     };
   }, []);
-  (0, import_react20.useEffect)(() => {
+  (0, import_react21.useEffect)(() => {
     if (resolved3.length === 0) return;
     for (const tile3 of tiles) {
       const k2 = `${tile3.z}/${tile3.x}/${tile3.y}`;
@@ -324599,7 +324688,7 @@ function Hotspots({ props }) {
   const { theme: theme42 } = useUiRuntime();
   const img = imageRef(text(props.image));
   const { points: points5, problems } = hotspotPoints(list(props.points));
-  const [active, setActive] = (0, import_react20.useState)(points5[0]?.number ?? 1);
+  const [active, setActive] = (0, import_react21.useState)(points5[0]?.number ?? 1);
   return /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(View, { style: { gap: 8 }, children: [
     img.kind === "load" ? /* @__PURE__ */ (0, import_jsx_runtime14.jsx)(LoadedImageView, { src: img.src, height: 220 }) : null,
     /* @__PURE__ */ (0, import_jsx_runtime14.jsxs)(View, { style: { gap: 6 }, children: [
@@ -324659,18 +324748,18 @@ function Hotspots({ props }) {
 }
 
 // client/components/visual.tsx
-var import_react21 = require("react");
+var import_react22 = require("react");
 var import_jsx_runtime15 = require("react/jsx-runtime");
 function Visual({ props }) {
   const { theme: theme42 } = useUiRuntime();
   const html = text(props.html);
   const title = optionalText(props.title);
   const initialHeight = Math.max(80, Math.round(finiteNumber(props.height) ?? 220));
-  const [height2, setHeight] = (0, import_react21.useState)(initialHeight);
-  const [error3, setError] = (0, import_react21.useState)(null);
-  const containerRef = (0, import_react21.useRef)(null);
+  const [height2, setHeight] = (0, import_react22.useState)(initialHeight);
+  const [error3, setError] = (0, import_react22.useState)(null);
+  const containerRef = (0, import_react22.useRef)(null);
   const webSupported = canRenderWebIframe();
-  (0, import_react21.useEffect)(() => {
+  (0, import_react22.useEffect)(() => {
     if (!webSupported || !containerRef.current) return;
     setError(null);
     return mountSandboxedAppIframe(containerRef.current, {
@@ -324715,7 +324804,7 @@ function Visual({ props }) {
 }
 
 // client/components/project.tsx
-var import_react22 = require("react");
+var import_react23 = require("react");
 var import_jsx_runtime16 = require("react/jsx-runtime");
 var CHANGES_ROWS = 50;
 function Changes({ props }) {
@@ -324723,13 +324812,13 @@ function Changes({ props }) {
   const projectRpc = useProjectRpc();
   const rawTarget = optionalText(props.target);
   const pathsKey = JSON.stringify(props.paths ?? null);
-  const parsedPaths = (0, import_react22.useMemo)(() => parsePathFilter(props.paths), [pathsKey]);
-  const [state2, setState] = (0, import_react22.useState)(null);
-  const [expandedFile, setExpandedFile] = (0, import_react22.useState)(null);
+  const parsedPaths = (0, import_react23.useMemo)(() => parsePathFilter(props.paths), [pathsKey]);
+  const [state2, setState] = (0, import_react23.useState)(null);
+  const [expandedFile, setExpandedFile] = (0, import_react23.useState)(null);
   const requestKey = `${rawTarget ?? ""}|${JSON.stringify(parsedPaths.ok ? parsedPaths.value : null)}`;
-  const [expandedFor, setExpandedFor] = (0, import_react22.useState)(null);
+  const [expandedFor, setExpandedFor] = (0, import_react23.useState)(null);
   const showAll = expandedFor === requestKey;
-  (0, import_react22.useEffect)(() => {
+  (0, import_react23.useEffect)(() => {
     const parsedTarget = parseChangesTarget(rawTarget);
     if (!parsedTarget.ok || !parsedPaths.ok) return;
     let live = true;
@@ -324865,8 +324954,8 @@ function Commits({ props }) {
   const { theme: theme42, agentId, blockKey } = useUiRuntime();
   const projectRpc = useProjectRpc();
   const limitParsed = parseCommitLimit(props.limit);
-  const [state2, setState] = (0, import_react22.useState)(null);
-  (0, import_react22.useEffect)(() => {
+  const [state2, setState] = (0, import_react23.useState)(null);
+  (0, import_react23.useEffect)(() => {
     if (!limitParsed.ok) return;
     let live = true;
     void projectRpc.commits({ agentId: agentId ?? "gallery", blockKey, refresh: false }).then((res) => {
@@ -324948,8 +325037,8 @@ function PullRequest({ props }) {
   const projectRpc = useProjectRpc();
   const rawTarget = optionalText(props.target);
   const parsedTarget = parsePullRequestTarget(rawTarget);
-  const [state2, setState] = (0, import_react22.useState)(null);
-  (0, import_react22.useEffect)(() => {
+  const [state2, setState] = (0, import_react23.useState)(null);
+  (0, import_react23.useEffect)(() => {
     if (!parsePullRequestTarget(rawTarget).ok) return;
     let live = true;
     setState(null);
@@ -325010,9 +325099,9 @@ function Threads({ props }) {
   const { theme: theme42, agentId } = useUiRuntime();
   const projectRpc = useProjectRpc();
   const idsKey2 = JSON.stringify(props.ids ?? null);
-  const parsedIds = (0, import_react22.useMemo)(() => parseThreadIds(props.ids), [idsKey2]);
-  const [state2, setState] = (0, import_react22.useState)(null);
-  (0, import_react22.useEffect)(() => {
+  const parsedIds = (0, import_react23.useMemo)(() => parseThreadIds(props.ids), [idsKey2]);
+  const [state2, setState] = (0, import_react23.useState)(null);
+  (0, import_react23.useEffect)(() => {
     if (!parsedIds.ok) return;
     let live = true;
     void projectRpc.threads({
@@ -325057,8 +325146,8 @@ function Threads({ props }) {
 function Environments() {
   const { theme: theme42, agentId } = useUiRuntime();
   const projectRpc = useProjectRpc();
-  const [state2, setState] = (0, import_react22.useState)(null);
-  (0, import_react22.useEffect)(() => {
+  const [state2, setState] = (0, import_react23.useState)(null);
+  (0, import_react23.useEffect)(() => {
     let live = true;
     void projectRpc.environments({ agentId: agentId ?? "gallery" }).then((res) => {
       if (live) setState(res);
@@ -325104,7 +325193,7 @@ function Environments() {
 }
 function Acceptance({ props }) {
   const { theme: theme42 } = useUiRuntime();
-  const parsed2 = (0, import_react22.useMemo)(
+  const parsed2 = (0, import_react23.useMemo)(
     () => readAcceptance(props.criteria, props.columns),
     [props.criteria, props.columns]
   );
@@ -325163,7 +325252,7 @@ function Acceptance({ props }) {
 }
 function Compare({ props }) {
   const { theme: theme42, compact } = useUiRuntime();
-  const parsed2 = (0, import_react22.useMemo)(() => readCompare(props.images), [props.images]);
+  const parsed2 = (0, import_react23.useMemo)(() => readCompare(props.images), [props.images]);
   if (!parsed2.ok) return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(ErrorLine, { message: parsed2.error });
   const { images } = parsed2;
   return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(View, { style: { flexDirection: compact ? "column" : "row", gap: 10 }, children: images.map((img, idx) => /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
@@ -325188,10 +325277,10 @@ function Compare({ props }) {
 }
 function Transcript({ props }) {
   const { theme: theme42, loadAudio, playAudio } = useUiRuntime();
-  const parsed2 = (0, import_react22.useMemo)(() => readTracks(props.tracks), [props.tracks]);
+  const parsed2 = (0, import_react23.useMemo)(() => readTracks(props.tracks), [props.tracks]);
   const audioPath = optionalText(props.audio);
   if (!parsed2.ok) return /* @__PURE__ */ (0, import_jsx_runtime16.jsx)(ErrorLine, { message: parsed2.error });
-  const analysis = (0, import_react22.useMemo)(() => analyse(parsed2.tracks), [parsed2.tracks]);
+  const analysis = (0, import_react23.useMemo)(() => analyse(parsed2.tracks), [parsed2.tracks]);
   return /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(View, { style: { gap: 8 }, children: [
     audioPath && loadAudio && playAudio ? /* @__PURE__ */ (0, import_jsx_runtime16.jsxs)(
       Pressable,
@@ -325248,7 +325337,7 @@ function Transcript({ props }) {
 }
 function Provenance({ props }) {
   const { theme: theme42 } = useUiRuntime();
-  const parsed2 = (0, import_react22.useMemo)(
+  const parsed2 = (0, import_react23.useMemo)(
     () => readProvenance(props.stages, props.expected),
     [props.stages, props.expected]
   );
@@ -325299,7 +325388,7 @@ function Provenance({ props }) {
 }
 
 // client/components/widgets.tsx
-var import_react23 = require("react");
+var import_react24 = require("react");
 
 // shared/logic/widget-logic.ts
 var STOPPED = { banked: 0, startedAt: null };
@@ -325376,9 +325465,9 @@ function Timer2({ props }) {
   const { theme: theme42 } = useUiRuntime();
   const totalSeconds = finiteNumber(props.seconds);
   const label16 = optionalText(props.label) ?? (totalSeconds !== null ? "Timer" : "Stopwatch");
-  const [clock2, setClock] = (0, import_react23.useState)(STOPPED);
-  const [now, setNow] = (0, import_react23.useState)(() => Date.now());
-  (0, import_react23.useEffect)(() => {
+  const [clock2, setClock] = (0, import_react24.useState)(STOPPED);
+  const [now, setNow] = (0, import_react24.useState)(() => Date.now());
+  (0, import_react24.useEffect)(() => {
     if (clock2.startedAt === null) return;
     const id = setInterval(() => setNow(Date.now()), 200);
     return () => clearInterval(id);
@@ -325512,8 +325601,8 @@ function Quiz({ props }) {
 function Flashcards({ props }) {
   const { theme: theme42 } = useUiRuntime();
   const cards = parseCards(props.cards);
-  const [index, setIndex] = (0, import_react23.useState)(0);
-  const [flipped, setFlipped] = (0, import_react23.useState)(false);
+  const [index, setIndex] = (0, import_react24.useState)(0);
+  const [flipped, setFlipped] = (0, import_react24.useState)(false);
   if (cards.length === 0) return /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(ErrorLine, { message: "Flashcards has no valid cards" });
   const card = cards[Math.min(index, cards.length - 1)];
   return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(View, { style: { gap: 8 }, children: [
@@ -325574,7 +325663,7 @@ function Flashcards({ props }) {
 function Walkthrough({ props }) {
   const { theme: theme42, compact } = useUiRuntime();
   const { steps } = parseSteps(props.steps);
-  const [stepIdx, setStepIdx] = (0, import_react23.useState)(0);
+  const [stepIdx, setStepIdx] = (0, import_react24.useState)(0);
   if (steps.length === 0) return /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(ErrorLine, { message: "Walkthrough has no steps" });
   const current = steps[Math.min(stepIdx, steps.length - 1)];
   return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
@@ -325921,6 +326010,7 @@ function Board2({ props }) {
     {
       style: {
         width: 230,
+        flexShrink: 0,
         borderRadius: 8,
         borderWidth: StyleSheet.hairlineWidth,
         borderColor: theme42.colors.border,
@@ -325962,7 +326052,7 @@ function Board2({ props }) {
 }
 function Roadmap({ props }) {
   const { theme: theme42 } = useUiRuntime();
-  const today = (0, import_react23.useMemo)(() => localDay(/* @__PURE__ */ new Date()), []);
+  const today = (0, import_react24.useMemo)(() => localDay(/* @__PURE__ */ new Date()), []);
   const parsed2 = readRoadmap(props.items, today);
   if (!parsed2.ok) return /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(ErrorLine, { message: parsed2.error });
   const roadmap = parsed2.value;
@@ -326014,7 +326104,7 @@ function Roadmap({ props }) {
 }
 function Status({ props }) {
   const { theme: theme42 } = useUiRuntime();
-  const today = (0, import_react23.useMemo)(() => localDay(/* @__PURE__ */ new Date()), []);
+  const today = (0, import_react24.useMemo)(() => localDay(/* @__PURE__ */ new Date()), []);
   const parsed2 = readStatus(props.items, today);
   if (!parsed2.ok) return /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(ErrorLine, { message: parsed2.error });
   const report = parsed2.value;
@@ -326161,7 +326251,7 @@ var RENDERERS = {
 registerRenderers(RENDERERS, ButtonGroup);
 
 // client/reply-queue.ts
-var import_react24 = require("react");
+var import_react25 = require("react");
 var EMPTY2 = [];
 var queues = /* @__PURE__ */ new Map();
 var listeners = /* @__PURE__ */ new Set();
@@ -326211,7 +326301,7 @@ function subscribeQueues(listener) {
   return () => listeners.delete(listener);
 }
 function useReplyQueue(agentId) {
-  return (0, import_react24.useSyncExternalStore)(
+  return (0, import_react25.useSyncExternalStore)(
     subscribeQueues,
     () => agentId === null ? EMPTY2 : queueOf(agentId),
     () => EMPTY2
@@ -326258,9 +326348,9 @@ function LiveUi({
   footerLabel
 }) {
   const toast = useToast();
-  const initial = (0, import_react25.useMemo)(() => initialState(program, data2), [program, data2]);
-  const [changed, setChanged] = (0, import_react25.useState)(() => readStoredValues(stateKey));
-  const state2 = (0, import_react25.useMemo)(
+  const initial = (0, import_react26.useMemo)(() => initialState(program, data2), [program, data2]);
+  const [changed, setChanged] = (0, import_react26.useState)(() => readStoredValues(stateKey));
+  const state2 = (0, import_react26.useMemo)(
     () => Object.fromEntries(
       Object.entries(initial).map(([name2, value2]) => [
         name2,
@@ -326269,20 +326359,20 @@ function LiveUi({
     ),
     [initial, changed]
   );
-  (0, import_react25.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     if (Object.keys(changed).length === 0) return;
     writeStorage(stateKey, JSON.stringify(changed));
   }, [stateKey, changed]);
   const answerKey = `${stateKey}:answer`;
-  const [answer2, setAnswer] = (0, import_react25.useState)(() => readStorage(answerKey) || null);
-  const storeAnswer = (0, import_react25.useCallback)(
+  const [answer2, setAnswer] = (0, import_react26.useState)(() => readStorage(answerKey) || null);
+  const storeAnswer = (0, import_react26.useCallback)(
     (next) => {
       setAnswer(next);
       writeStorage(answerKey, next ?? "");
     },
     [answerKey]
   );
-  const setValue = (0, import_react25.useCallback)(
+  const setValue = (0, import_react26.useCallback)(
     (name2, value2) => {
       if (Object.hasOwn(initial, name2)) {
         setChanged((prev) => ({ ...prev, [name2]: value2 }));
@@ -326293,11 +326383,11 @@ function LiveUi({
   const queueAgent = queueAgentId ?? agentId ?? "local";
   const queue3 = useReplyQueue(queueAgent);
   const queuePrefix = blockKey ?? stateKey;
-  const setQueued2 = (0, import_react25.useCallback)(
+  const setQueued2 = (0, import_react26.useCallback)(
     (id, text11) => setQueued(queueAgent, `${queuePrefix}:${id}`, text11),
     [queueAgent, queuePrefix]
   );
-  const runAction = (0, import_react25.useCallback)(
+  const runAction = (0, import_react26.useCallback)(
     async (action) => {
       switch (action.type) {
         case "set":
@@ -326329,7 +326419,7 @@ function LiveUi({
     },
     [answer2, storeAnswer, queueAgent, queuePrefix, send, setQueued2, setValue, toast]
   );
-  const runtime = (0, import_react25.useMemo)(
+  const runtime = (0, import_react26.useMemo)(
     () => ({
       setValue,
       openFile,
@@ -326378,15 +326468,15 @@ function LiveUi({
       toast
     ]
   );
-  const { roots: roots2, diagnostics } = (0, import_react25.useMemo)(
+  const { roots: roots2, diagnostics } = (0, import_react26.useMemo)(
     () => evaluate(program, state2, data2),
     [program, state2, data2]
   );
-  const allDiagnostics = (0, import_react25.useMemo)(
+  const allDiagnostics = (0, import_react26.useMemo)(
     () => [...compileDiagnostics, ...diagnostics],
     [compileDiagnostics, diagnostics]
   );
-  const files = (0, import_react25.useMemo)(() => collectLoads(program), [program]);
+  const files = (0, import_react26.useMemo)(() => collectLoads(program), [program]);
   return /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(UiRuntimeContext.Provider, { value: runtime, children: /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(View, { style: { gap: 6, marginVertical: 4, ...CRISP_TEXT }, children: [
     /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(View, { style: { gap: compact ? 8 : 10 }, children: /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(RenderNodes, { nodes: roots2, isolate: true }) }),
     /* @__PURE__ */ (0, import_jsx_runtime18.jsx)(
@@ -326408,7 +326498,7 @@ function SourceFooter({
   theme: theme42,
   label: label16
 }) {
-  const [open2, setOpen] = (0, import_react25.useState)(false);
+  const [open2, setOpen] = (0, import_react26.useState)(false);
   const toast = useToast();
   return /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(View, { style: { gap: 4 }, children: [
     /* @__PURE__ */ (0, import_jsx_runtime18.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" }, children: [
@@ -326500,11 +326590,11 @@ function AppBlockView({
   complete: complete2,
   theme: theme42
 }) {
-  const containerRef = (0, import_react25.useRef)(null);
-  const [height2, setHeight] = (0, import_react25.useState)(180);
-  const [error3, setError] = (0, import_react25.useState)(null);
+  const containerRef = (0, import_react26.useRef)(null);
+  const [height2, setHeight] = (0, import_react26.useState)(180);
+  const [error3, setError] = (0, import_react26.useState)(null);
   const webSupported = canRenderWebIframe();
-  (0, import_react25.useEffect)(() => {
+  (0, import_react26.useEffect)(() => {
     if (!complete2 || !webSupported || !containerRef.current) return;
     setError(null);
     return mountSandboxedAppIframe(containerRef.current, {
@@ -326575,8 +326665,8 @@ function SpecBlockView({
   footerLabel,
   queueAgentId
 }) {
-  const result = (0, import_react25.useMemo)(() => compileStreaming(code3), [code3]);
-  const lastGood = (0, import_react25.useRef)(result.program === null ? null : result);
+  const result = (0, import_react26.useMemo)(() => compileStreaming(code3), [code3]);
+  const lastGood = (0, import_react26.useRef)(result.program === null ? null : result);
   if (result.program !== null) lastGood.current = result;
   const shown8 = lastGood.current;
   const data2 = useLoadedData(scope, shown8?.program ?? null);
@@ -326660,7 +326750,7 @@ function SpecBlockView({
 }
 
 // client/gallery.tsx
-var import_react26 = require("react");
+var import_react27 = require("react");
 
 // shared/logic/gallery-search.ts
 var GALLERY_GROUPS = [
@@ -326767,15 +326857,15 @@ function GalleryBody({
   initialComponent
 }) {
   const listGallery = useRpc(galleryListRpc);
-  const [files, setFiles] = (0, import_react26.useState)([]);
-  const [activeGroup, setActiveGroup] = (0, import_react26.useState)("Layout");
-  const [selectedComponent, setSelectedComponent] = (0, import_react26.useState)(
+  const [files, setFiles] = (0, import_react27.useState)([]);
+  const [activeGroup, setActiveGroup] = (0, import_react27.useState)("Layout");
+  const [selectedComponent, setSelectedComponent] = (0, import_react27.useState)(
     initialComponent && isComponent(initialComponent) ? initialComponent : null
   );
-  const [query, setQuery] = (0, import_react26.useState)("");
-  const [mode, setMode] = (0, import_react26.useState)("browse");
-  const [playgroundCode, setPlaygroundCode] = (0, import_react26.useState)(PLAYGROUND_SPEC);
-  (0, import_react26.useEffect)(() => {
+  const [query, setQuery] = (0, import_react27.useState)("");
+  const [mode, setMode] = (0, import_react27.useState)("browse");
+  const [playgroundCode, setPlaygroundCode] = (0, import_react27.useState)(PLAYGROUND_SPEC);
+  (0, import_react27.useEffect)(() => {
     let live = true;
     void listGallery({}).then((res) => {
       if (live) setFiles(res.names);
@@ -326784,7 +326874,7 @@ function GalleryBody({
       live = false;
     };
   }, [listGallery]);
-  const byComponent = (0, import_react26.useMemo)(() => {
+  const byComponent = (0, import_react27.useMemo)(() => {
     const map3 = /* @__PURE__ */ new Map();
     for (const f of files) {
       const comp = componentOfFile(f);
@@ -326793,17 +326883,17 @@ function GalleryBody({
     }
     return map3;
   }, [files]);
-  const searchResults = (0, import_react26.useMemo)(() => {
+  const searchResults = (0, import_react27.useMemo)(() => {
     if (!query.trim()) return null;
     return searchComponents(query, byComponent).map((m2) => m2.name);
   }, [byComponent, query]);
-  const visibleComponents = (0, import_react26.useMemo)(() => {
+  const visibleComponents = (0, import_react27.useMemo)(() => {
     if (selectedComponent) return [selectedComponent];
     if (searchResults) return searchResults;
     return componentsIn(activeGroup);
   }, [activeGroup, searchResults, selectedComponent]);
   const toast = useToast();
-  const sendPreview = (0, import_react26.useCallback)(
+  const sendPreview = (0, import_react27.useCallback)(
     async (msg) => {
       toast.show(`\u9884\u89C8\u6A21\u5F0F\uFF0C\u5C06\u53D1\u9001\uFF1A${msg}`, { variant: "info" });
     },
@@ -327015,7 +327105,7 @@ function GalleryComponentSection({
   playAudio,
   send
 }) {
-  const [expandedAll, setExpandedAll] = (0, import_react26.useState)(false);
+  const [expandedAll, setExpandedAll] = (0, import_react27.useState)(false);
   const shownFiles = expandedAll ? files : files.slice(0, 1);
   return /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)(View, { style: { gap: 8 }, children: [
     /* @__PURE__ */ (0, import_jsx_runtime19.jsxs)(View, { style: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", gap: 8 }, children: [
@@ -327055,10 +327145,10 @@ function GalleryExampleCard({
   send
 }) {
   const getSpec = useRpc(galleryGetRpc);
-  const [source, setSource] = (0, import_react26.useState)(() => SPEC_CACHE.get(file) ?? null);
-  const [error3, setError] = (0, import_react26.useState)(null);
-  const [retryKey, setRetryKey] = (0, import_react26.useState)(0);
-  (0, import_react26.useEffect)(() => {
+  const [source, setSource] = (0, import_react27.useState)(() => SPEC_CACHE.get(file) ?? null);
+  const [error3, setError] = (0, import_react27.useState)(null);
+  const [retryKey, setRetryKey] = (0, import_react27.useState)(0);
+  (0, import_react27.useEffect)(() => {
     const cached = SPEC_CACHE.get(file);
     if (cached !== void 0) {
       setSource(cached);
@@ -327161,7 +327251,7 @@ function GalleryExampleCard({
 }
 
 // client/settings.tsx
-var import_react27 = __toESM(require("react"), 1);
+var import_react28 = __toESM(require("react"), 1);
 var import_jsx_runtime20 = require("react/jsx-runtime");
 var COMPONENT_COUNT2 = Object.keys(COMPONENTS).length;
 var HINT_INSTRUCTIONS = "\u521B\u5EFA\u65B0\u4F1A\u8BDD\u65F6\uFF0C\u81EA\u52A8\u5C06\u5305\u542B " + COMPONENT_COUNT2 + " \u4E2A\u7EC4\u4EF6\u7684 ```ui \u4E0E ```app \u8BED\u6CD5\u53C2\u8003\u9644\u52A0\u5230\u7CFB\u7EDF\u63D0\u793A\u8BCD\u4E2D\u3002";
@@ -327172,7 +327262,7 @@ var HINT_FOLDERS = "\u9664\u5DE5\u4F5C\u533A\u3001\u4F1A\u8BDD\u4E34\u65F6\u76EE
 function GenUiSettingsScreen({ theme: theme42 }) {
   const settings = useSettings(genuiSettings);
   const toast = useToast();
-  const [folders, setFolders] = import_react27.default.useState(null);
+  const [folders, setFolders] = import_react28.default.useState(null);
   if (settings.status === "loading") {
     return /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(View, { style: { padding: 16 }, children: /* @__PURE__ */ (0, import_jsx_runtime20.jsx)(Text, { style: { color: theme42.colors.foregroundMuted, fontSize: 13 }, children: "\u6B63\u5728\u52A0\u8F7D\u914D\u7F6E\u2026" }) });
   }
@@ -327376,21 +327466,21 @@ function apply2(ctx) {
   };
   function UiFenceLayer(props) {
     const theme42 = useDshTheme();
-    const fallbackId = (0, import_react28.useId)();
+    const fallbackId = (0, import_react29.useId)();
     const agentId = props.sessionId ?? "default";
     const metaKey2 = props.meta && typeof props.meta === "object" && "key" in props.meta ? String(props.meta.key) : void 0;
-    const stateKey = (0, import_react28.useMemo)(
+    const stateKey = (0, import_react29.useMemo)(
       () => `dsh.genui:${agentId}:${metaKey2 ?? fallbackId}:${hashPrefix(props.code.slice(0, 120))}`,
       [agentId, metaKey2, fallbackId]
     );
-    const send = (0, import_react28.useCallback)(
+    const send = (0, import_react29.useCallback)(
       async (text11) => {
         if (props.sendPrompt) await props.sendPrompt(text11);
         else await sendPromptToSession(agentId, text11);
       },
       [agentId, props.sendPrompt]
     );
-    const openFile = (0, import_react28.useCallback)(
+    const openFile = (0, import_react29.useCallback)(
       (filePath2, line5) => {
         if (props.openWorkspaceFile) return props.openWorkspaceFile(filePath2, line5);
         return openFileInSession(agentId, filePath2, line5);
@@ -327447,14 +327537,14 @@ function apply2(ctx) {
   function RenderUiToolView(props) {
     const theme42 = useDshTheme();
     const agentId = props.sessionId ?? "default";
-    const send = (0, import_react28.useCallback)(
+    const send = (0, import_react29.useCallback)(
       async (text11) => {
         if (props.sendPrompt) await props.sendPrompt(text11);
         else await sendPromptToSession(agentId, text11);
       },
       [agentId, props.sendPrompt]
     );
-    const openFile = (0, import_react28.useCallback)(
+    const openFile = (0, import_react29.useCallback)(
       (filePath2, line5) => {
         if (props.openFile) {
           props.openFile(filePath2, line5 !== void 0 ? { line: line5 } : void 0);
@@ -327551,7 +327641,7 @@ function apply2(ctx) {
     const theme42 = useDshTheme();
     const agentId = props.sessionId ?? "default";
     const rawText = props.node?.outcome?.text ?? "";
-    const demoPayload = (0, import_react28.useMemo)(() => {
+    const demoPayload = (0, import_react29.useMemo)(() => {
       if (!rawText) return null;
       try {
         const parsed2 = JSON.parse(rawText);
@@ -327565,14 +327655,14 @@ function apply2(ctx) {
       }
       return null;
     }, [rawText]);
-    const send = (0, import_react28.useCallback)(
+    const send = (0, import_react29.useCallback)(
       async (text11) => {
         if (props.sendPrompt) await props.sendPrompt(text11);
         else await sendPromptToSession(agentId, text11);
       },
       [agentId, props.sendPrompt]
     );
-    const openFile = (0, import_react28.useCallback)(
+    const openFile = (0, import_react29.useCallback)(
       (filePath2, line5) => {
         if (props.openWorkspaceFile) return props.openWorkspaceFile(filePath2, line5);
         return openFileInSession(agentId, filePath2, line5);

@@ -1,4 +1,4 @@
-# Gen-UI 宣传海报（1080 × 1440，3:4，全套 12 张）
+# Gen-UI 宣传海报（1080 × 1440，3:4，12 张 + 小红书备用版）
 
 这组 12 张海报沿用同系列 `dsh-plugin-genui` 的海报设计语言：浅色绿调、顶部圆点标签、
 大标题、真实界面截图窗口、右上角编号 pin、底部「生成式交互 UI 笔记」页脚与
@@ -27,23 +27,38 @@
 | `10-checklist.png` | Checklist 富选项 + `min` / `required` + Form 进度 | `docs/screenshots/checklist-summary-light.png` |
 | `11-theme.png` | 浅色 / 深色双主题，跟随 DSH `--dsw-alias-*` token | 参考海报（主题页本地化） |
 | `12-gallery.png` | 94 个组件 / 185 个示例、安装命令与入口 | 纯 HTML/CSS 排版 |
+| `12-gallery-xiaohongshu.png` | **小红书备用版**：10 个分组总览 + 功能 chips，无安装命令 / 包名 / 入口命令 / 仓库署名 | 同 `12-gallery` 改版，源码 `p12-gallery-xiaohongshu.html` |
 
 06–10 的截图均来自 DSH `0.3.0-rc.4` 真实界面的 `docs/screenshots/`，没有修图；海报其余
 部分是 HTML/CSS 排版（540 × 720 CSS 像素，`deviceScaleFactor: 2` → 1080 × 1440）。
+
+## 小红书备用版
+
+`12-gallery.png` 里的 `dsh plugin ... add @liuxing7954/dsh-plugin-genui`、`/genui-gallery`、
+`/genui-demo` 等入口，按用户反馈发小红书会被判「违规引流」。所以另出了同样 1080×1440 的
+`12-gallery-xiaohongshu.png`：
+
+- 去掉安装命令、包名、slash 入口、仓库署名、「DSH」字样和外链暗示；
+- 换成 **10 个分组 + 组件数量**（布局 9 / 内容 13 / 媒体 6 / 数据 17 / 输入 19 /
+  小组件 4 / 项目 6 / 开发 9 / 管理 7 / 证据 4），以及「能点、能拖、能重算」的功能 chips；
+- 保留 94 / 185 / 194 三张指标卡、右上角「牛马集结」头像角标与 `12 / 12` 页码。
+
+发小红书时第 12 张请用 `12-gallery-xiaohongshu.png`，不要用原版 `12-gallery.png`。
 
 ## 重新生成
 
 需要本机有 Google Chrome。默认找 macOS 的 Chrome 路径，也可用 `CHROME_BIN` 覆盖：
 
 ```bash
-node posters/src/render.mjs                 # 全部 12 张
+node posters/src/render.mjs                 # 12 张主海报 + 小红书备用版
 node posters/src/render.mjs p06 p09         # 只渲染 06、09
 CHROME_BIN=/path/to/chrome node posters/src/render.mjs
 ```
 
 脚本用 headless Chrome 的 `--screenshot`（`--force-device-scale-factor=2`、
 `--window-size=540,720`）出图。源码在 `posters/src/pages/pNN-*.html`，共享样式
-`posters/src/poster.css`；文件名 `p06-echart.html` 会渲染为 `posters/06-echart.png`。
+`posters/src/poster.css`；文件名 `p06-echart.html` 会渲染为 `posters/06-echart.png`，
+`p12-gallery-xiaohongshu.html` 会渲染为 `posters/12-gallery-xiaohongshu.png`。
 
 ## 发布配文草稿
 
@@ -55,4 +70,4 @@ CHROME_BIN=/path/to/chrome node posters/src/render.mjs
 - 06–10 的截图是「生成式 UI 组件画廊」真实运行的裁剪预览，不是概念样机。
 - 01 的「文字墙 → 对比表格」、02–05 / 11 的矢量卡片稿沿用同系列海报设计。
 - 12 的 `/genui-gallery`、`/genui-demo EChart` 与 `dsh plugin --profile web add ...`
-  是当前插件的真实入口。
+  是当前插件的真实入口；**小红书请改用 `12-gallery-xiaohongshu.png`**。

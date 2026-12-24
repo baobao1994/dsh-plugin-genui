@@ -136,36 +136,40 @@ export function Gallery({ props }: { props: Props }) {
     return { src: undefined, query: undefined, caption: null };
   });
 
-  const rows: (typeof items)[] = [];
-  for (let i = 0; i < items.length; i += cols) rows.push(items.slice(i, i + cols));
+  const gridCols = Math.max(1, Math.min(cols, items.length));
 
   return (
     <View style={{ gap: 8 }}>
-      {rows.map((row, rIdx) => (
-        <View key={rIdx} style={{ flexDirection: compact ? "column" : "row", gap: 8 }}>
-          {row.map((item, cIdx) => (
-            <Pressable
-              key={cIdx}
-              onPress={() => setSelected(item)}
-              style={{
-                flex: 1,
-                borderRadius: 8,
-                borderWidth: StyleSheet.hairlineWidth,
-                borderColor: theme.colors.border,
-                backgroundColor: theme.colors.surface2,
-                padding: 8,
-                gap: 4,
-              }}
-            >
-              {item.query ? (
-                <ImageSearch props={{ query: item.query, alt: item.caption ?? item.query }} />
-              ) : item.src ? (
-                <LoadedImageView src={item.src} alt={item.caption} height={150} zoomable={false} />
-              ) : null}
-            </Pressable>
-          ))}
-        </View>
-      ))}
+      <View
+        style={{
+          display: "grid",
+          gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))`,
+          gap: 8,
+          alignItems: "stretch",
+        }}
+      >
+        {items.map((item, idx) => (
+          <Pressable
+            key={idx}
+            onPress={() => setSelected(item)}
+            style={{
+              minWidth: 0,
+              borderRadius: 8,
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: theme.colors.border,
+              backgroundColor: theme.colors.surface2,
+              padding: 8,
+              gap: 4,
+            }}
+          >
+            {item.query ? (
+              <ImageSearch props={{ query: item.query, alt: item.caption ?? item.query }} />
+            ) : item.src ? (
+              <LoadedImageView src={item.src} alt={item.caption} height={150} zoomable={false} />
+            ) : null}
+          </Pressable>
+        ))}
+      </View>
       {selected ? <GalleryLightbox item={selected} onClose={() => setSelected(null)} /> : null}
     </View>
   );
