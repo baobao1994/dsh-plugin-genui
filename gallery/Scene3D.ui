@@ -1,0 +1,10 @@
+Card("Scene3D：可拖拽的几何演示", [
+  Text("three.js 只接收白名单基础体和数字变换：没有贴图、URL 或自定义 shader。拖动旋转，滚轮缩放，双击复位。"),
+  Scene3D([
+    {shape: "box", color: "#4f8ef7", size: 1.4, position: [-1.3, 0, 0], rotation: [0.3, 0.5, 0]},
+    {shape: "sphere", color: "#3ecf8e", size: 0.75, position: [0, 0.2, 0]},
+    {shape: "torus", color: "#f3ad4b", size: [0.9, 0.25], position: [1.6, 0, 0], rotation: [0.8, 0, 0]},
+    {shape: "cone", color: "#e66b6b", size: [0.5, 1.1], position: [0, 0, 1.5]},
+    {shape: "cylinder", color: "#9a6bd6", size: [0.4, 1.2], position: [0, 0, -1.5]}
+  ], title: "几何演示", height: 300, ambient: 1)
+])

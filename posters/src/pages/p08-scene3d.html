@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>08 scene3d</title>
+<link rel="stylesheet" href="../poster.css">
+<style>
+  .p8 .title { font-size: 38px; letter-spacing: -1.1px; margin-top: 15px; }
+  .p8 .title em { font-style: normal; color: var(--green); }
+  .p8 .shotrow { position: relative; margin-top: 28px; }
+  .p8 .pin { top: -12px; right: 8px; }
+  .p8 .hintline {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 14px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #1B6A43;
+  }
+  .p8 .hintline .dot { width: 5px; height: 5px; border-radius: 50%; background: #239956; }
+  .p8 .shapes { display: flex; gap: 6px; margin-top: 9px; flex-wrap: wrap; }
+  .p8 .shape {
+    border: 1px solid rgba(20, 22, 21, 0.1);
+    background: rgba(255, 255, 255, 0.74);
+    border-radius: 999px;
+    padding: 4px 9px;
+    font-family: "SF Mono", Menlo, monospace;
+    font-size: 9px;
+    color: #526059;
+    font-weight: 600;
+  }
+  .p8 .closing {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #65726B;
+  }
+</style>
+</head>
+<body>
+<div class="page p8">
+
+  <!-- 右上角账号角标（与左侧 tag 同一行；头像由 CSS 裁圆） -->
+  <div class="poster-brand" aria-label="牛马集结">
+    <img class="avatar" src="../assets/niuma-avatar.png" alt="牛马集结头像">
+    <span class="name">牛马集结</span>
+  </div>
+  <div class="tag"><i class="dot"></i>本轮新组件 · Scene3D · three.js</div>
+  <h1 class="title">让答案<br><em>「站」起来</em>，转一下看看</h1>
+  <p class="sub" style="margin-top:9px">three.js 0.188 基础体 · <em>拖拽旋转 / 滚轮缩放 / 双击复位</em></p>
+
+  <div class="shotrow">
+    <div class="shot">
+      <div class="winbar"><i></i><i></i><i></i><span class="addr">DSH · Gen-UI Gallery · Scene3D</span></div>
+      <img src="../../../docs/screenshots/scene3d-primitives.png" alt="Scene3D 几何演示">
+    </div>
+    <span class="pin"><b>1</b>按住拖拽转一圈</span>
+  </div>
+
+  <div class="hintline"><span class="dot"></span>拖拽旋转<span class="dot"></span>滚轮缩放<span class="dot"></span>双击复位</div>
+  <div class="shapes">
+    <span class="shape">box</span>
+    <span class="shape">sphere</span>
+    <span class="shape">cone</span>
+    <span class="shape">cylinder</span>
+    <span class="shape">torus</span>
+  </div>
+
+  <div class="closing"><span class="st st--go"><i></i>白名单几何</span><span>无贴图、无 URL、无自定义 shader；事件驱动，空闲时不空转</span></div>
+
+  <div class="pager">
+    <span class="brand"><i></i>生成式交互 UI 笔记</span>
+    <span class="idx"><b>08</b> / 12</span>
+  </div>
+</div>
+</body>
+</html>

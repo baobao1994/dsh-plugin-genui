@@ -77,6 +77,82 @@ export function radioOptions(options: Value | undefined): RadioOption[] {
   });
 }
 
+/**
+ * A Checklist choice: the same clickable row carries the control, the label
+ * and the explanation, so the reader never has to pair a description table
+ * with a separate list of names.
+ */
+export interface ChecklistOption extends RadioOption {
+  readonly label: string;
+  readonly meta: string | null;
+  readonly icon: string | null;
+  readonly recommended: boolean;
+  readonly disabled: boolean;
+  readonly reason: string | null;
+}
+
+function checklistField(value: unknown): string | null {
+  const shown = optionalText(value);
+  return shown === null || shown.trim() === "" ? null : shown.trim();
+}
+
+/**
+ * Checklist options: scalars, or `{value, label?, detail?, hint?, meta?, icon?,
+ * recommended?, disabled?, reason?}` objects. `label`/`title` may stand in for
+ * a missing `value`, mirroring how the model naturally writes a rich choice.
+ * Null options and empty objects (still streaming) are skipped. Null when
+ * `options` is not a list.
+ */
+export function checklistOptions(options: Value | undefined): ChecklistOption[] | null {
+  if (!Array.isArray(options)) return null;
+  return list(options).flatMap((option: unknown): ChecklistOption[] => {
+    if (isScalar(option)) {
+      if (option === null) return [];
+      return [{
+        value: option,
+        label: String(option),
+        detail: null,
+        meta: null,
+        icon: null,
+        recommended: false,
+        disabled: false,
+        reason: null,
+      }];
+    }
+    if (!isObject(option)) return [];
+    const entry: Readonly<Record<string, unknown>> = option;
+    const label = checklistField(entry.label) ?? checklistField(entry.title);
+    const value = isScalar(entry.value) && entry.value !== null
+      ? entry.value
+      : label;
+    if (value === null || value === undefined) return [];
+    const detail = checklistField(entry.detail) ?? checklistField(entry.hint);
+    return [{
+      value,
+      label: label ?? String(value),
+      detail: detail === "" ? null : detail,
+      meta: checklistField(entry.meta),
+      icon: checklistField(entry.icon),
+      recommended: entry.recommended === true,
+      disabled: entry.disabled === true,
+      reason: checklistField(entry.reason),
+    }];
+  });
+}
+
+/**
+ * How many picks a Checklist needs before it counts as answered: `min: N`
+ * raises the floor, `required: true` means at least one. The need never
+ * exceeds the number of available options (an impossible spec must not lock a
+ * Form forever). Zero means optional.
+ */
+export function checklistNeed(props: Readonly<Record<string, unknown>>, optionCount: number): number {
+  const explicit = finiteNumber(props.min);
+  const fromMin = explicit === null ? 0 : Math.max(0, Math.ceil(explicit));
+  const fromRequired = props.required === true ? 1 : 0;
+  return Math.min(Math.max(fromMin, fromRequired), Math.max(0, optionCount));
+}
+
 /** How a list entry or option value reads on screen. */
 export function itemText(value: Value): string {
   if (value === null) return "None";

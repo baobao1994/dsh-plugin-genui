@@ -1,0 +1,14 @@
+$picked = []
+$channels = []
+$note = ""
+Card("提交前先选齐", [
+  Form([
+    Checklist($picked, [
+      {value: "a", label: "方案 A", detail: "保留现有结构，风险最小", meta: "稳"},
+      {value: "b", label: "方案 B", detail: "改造成本更高，但更灵活", meta: "新"},
+      {value: "c", label: "方案 C", detail: "先验证再决定", meta: "试探"}
+    ], label: "先选一个方案（必填）", required: true),
+    Checklist($channels, ["Email", "Push", "In-app"], label: "通知渠道（可多选）"),
+    TextArea($note, label: "备注")
+  ], submit: "提交")
+])

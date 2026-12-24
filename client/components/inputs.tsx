@@ -2,10 +2,11 @@ import { Icon, TextInput } from "@getpaseo/plugin/client/react-native";
 import { InlineMarkdown } from "../markdown";
 import React, { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { formMessage } from "../../shared/core/form";
+import { formMessage, formProgress } from "../../shared/core/form";
 import type { Action, Scalar, UiNode, Value } from "../../shared/core/types";
 import {
   blankRow,
+  boundedTogglePick,
   cardOptions,
   followUpPrompts,
   parseNumberInput,
@@ -18,6 +19,8 @@ import {
 } from "../../shared/logic/choose-logic";
 import {
   addItem,
+  checklistNeed,
+  checklistOptions,
   itemText,
   radioOptions,
   stepBy,
@@ -403,37 +406,120 @@ export function Checklist({ props }: { props: Props }) {
   const binding = isBinding(props.value) ? props.value : null;
   if (!binding) return <ErrorLine message="Checklist expects a $state binding" />;
   const picked = Array.isArray(binding.value) ? binding.value : [];
-  const options = list(props.options).filter(isScalar);
+  const options = checklistOptions(props.options);
+  if (!options) return <ErrorLine message="Checklist expects a list of options" />;
   const label = optionalText(props.label);
+  const maxNumber = finiteNumber(props.max);
+  const max = maxNumber === null ? null : Math.max(1, Math.round(maxNumber));
+  const need = checklistNeed(props, options.length);
+  const atLimit = max !== null && picked.length >= max;
+  const optionValues = options.map((option) => option.value);
 
   return (
     <View style={{ gap: 6 }}>
       <FieldLabel label={label} />
-      <View style={{ gap: 6 }}>
+      <View
+        style={{
+          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: theme.colors.border,
+          borderRadius: 10,
+          backgroundColor: theme.colors.surface1,
+          overflow: "hidden",
+        }}
+      >
         {options.map((opt, idx) => {
-          const checked = picked.includes(opt);
+          const checked = picked.includes(opt.value);
+          const full = atLimit && !checked;
+          const unavailable = opt.disabled || full;
+          const iconName = opt.icon ? resolveIconName(opt.icon) ?? opt.icon : null;
           return (
             <Pressable
               key={idx}
               accessibilityRole="checkbox"
-              onPress={() => setValue(binding.name, togglePick(picked, opt, options))}
+              accessibilityState={{ checked, disabled: unavailable }}
+              accessibilityLabel={opt.label}
+              disabled={unavailable}
+              onPress={() =>
+                setValue(binding.name, boundedTogglePick(picked, opt.value, optionValues, max))
+              }
               style={{
                 flexDirection: "row",
-                alignItems: "center",
+                alignItems: "flex-start",
                 gap: 10,
-                paddingHorizontal: 10,
-                paddingVertical: 8,
-                borderRadius: 8,
-                borderWidth: StyleSheet.hairlineWidth,
-                borderColor: theme.colors.border,
-                backgroundColor: theme.colors.surface2,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                borderTopWidth: idx === 0 ? 0 : StyleSheet.hairlineWidth,
+                borderTopColor: theme.colors.border,
+                borderLeftWidth: 3,
+                borderLeftColor: checked ? theme.colors.accent : "transparent",
+                backgroundColor: checked ? theme.colors.surface2 : "transparent",
+                opacity: opt.disabled ? 0.55 : full ? 0.62 : 1,
               }}
             >
-              <CheckBox checked={checked} />
-              <Text style={{ color: theme.colors.foreground, fontSize: 13 }}>{itemText(opt)}</Text>
+              <View style={{ paddingTop: 2 }}>
+                <CheckBox checked={checked} />
+              </View>
+              <View style={{ flex: 1, gap: 3 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  {iconName ? <Icon name={iconName} size={14} color={theme.colors.accent} /> : null}
+                  <Text style={{ color: theme.colors.foreground, fontSize: 13, fontWeight: checked ? "600" : "500" }}>
+                    {opt.label}
+                  </Text>
+                  {opt.recommended ? (
+                    <View
+                      style={{
+                        paddingHorizontal: 6,
+                        paddingVertical: 1,
+                        borderRadius: 999,
+                        backgroundColor: theme.colors.surface2,
+                        borderWidth: StyleSheet.hairlineWidth,
+                        borderColor: theme.colors.border,
+                      }}
+                    >
+                      <Text style={{ color: theme.colors.accent, fontSize: 10.5, fontWeight: "600" }}>
+                        Recommended
+                      </Text>
+                    </View>
+                  ) : null}
+                  {opt.meta ? (
+                    <Text
+                      style={{
+                        marginLeft: "auto",
+                        color: theme.colors.foregroundMuted,
+                        fontSize: 11,
+                        fontFamily: "monospace",
+                      }}
+                    >
+                      {opt.meta}
+                    </Text>
+                  ) : null}
+                </View>
+                {opt.detail ? (
+                  <Text style={{ color: theme.colors.foregroundMuted, fontSize: 12 }}>
+                    <InlineMarkdown text={opt.detail} theme={theme} />
+                  </Text>
+                ) : null}
+                {opt.disabled && opt.reason ? (
+                  <Text style={{ color: theme.colors.statusWarning, fontSize: 11.5 }}>
+                    {opt.reason}
+                  </Text>
+                ) : null}
+              </View>
             </Pressable>
           );
         })}
+      </View>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+        <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11.5 }}>
+          {picked.length} selected{max !== null ? ` / ${max}` : ""}
+          {need > picked.length ? ` · need ${need - picked.length} more` : ""}
+          {atLimit ? " · limit reached" : ""}
+        </Text>
+        {picked.length > 0 ? (
+          <Pressable accessibilityRole="button" onPress={() => setValue(binding.name, [])}>
+            <Text style={{ color: theme.colors.accent, fontSize: 11.5 }}>Clear</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
@@ -948,10 +1034,46 @@ export function Form({ props }: { props: Props }) {
   const children = nodes(props.children);
   const submitLabel = optionalText(props.submit) ?? "Submit";
   const formNode: UiNode = { kind: "node", type: "Form", key: "form", props };
+  const progress = formProgress(formNode);
+  const blocked = progress.blockers.length > 0;
 
   return (
     <View style={{ gap: 10 }}>
       <RenderNodes nodes={children} />
+      {!answer && (progress.total > 1 || blocked) ? (
+        <View style={{ gap: 4 }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+            <Text style={{ color: theme.colors.foregroundMuted, fontSize: 11.5 }}>
+              Answered {progress.answered} / {progress.total}
+            </Text>
+            {progress.answered === progress.total && !blocked ? (
+              <Text style={{ color: theme.colors.statusSuccess, fontSize: 11.5 }}>All set</Text>
+            ) : null}
+          </View>
+          <View
+            style={{
+              height: 3,
+              borderRadius: 2,
+              backgroundColor: theme.colors.border,
+              overflow: "hidden",
+            }}
+          >
+            <View
+              style={{
+                width: `${progress.total === 0 ? 0 : Math.round((progress.answered / progress.total) * 100)}%`,
+                height: 3,
+                borderRadius: 2,
+                backgroundColor: theme.colors.accent,
+              }}
+            />
+          </View>
+          {progress.blockers.map((blocker, index) => (
+            <Text key={index} style={{ color: theme.colors.statusWarning, fontSize: 11.5 }}>
+              {blocker.label || "Checklist"}: select at least {blocker.need} ({blocker.selected} selected)
+            </Text>
+          ))}
+        </View>
+      ) : null}
       {answer ? (
         <View
           style={{
@@ -971,7 +1093,10 @@ export function Form({ props }: { props: Props }) {
         <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
           <Pressable
             accessibilityRole="button"
+            accessibilityState={{ disabled: blocked }}
+            disabled={blocked}
             onPress={() => {
+              if (blocked) return;
               const msg = formMessage(formNode);
               if (msg.trim() !== "") {
                 void run([{ kind: "action", type: "send", text: msg }]);
@@ -983,6 +1108,7 @@ export function Form({ props }: { props: Props }) {
               paddingVertical: 8,
               borderRadius: 8,
               backgroundColor: theme.colors.accent,
+              opacity: blocked ? 0.45 : 1,
             }}
           >
             <Text style={{ color: theme.colors.accentForeground, fontSize: 13, fontWeight: "600" }}>

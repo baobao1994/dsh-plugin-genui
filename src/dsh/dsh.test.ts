@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { agentStorageDir } from "../../server/data-source";
 import { createRenderUiTool } from "../../server/render-tool";
@@ -13,7 +14,7 @@ import { apply, buildRpcHandlers, createApiHandler } from "./server";
 import { SettingsStore } from "./settings-store";
 import { toCssStyle } from "../client/compat/rn-web";
 import { TEXT_INPUT_CSS_DEFAULTS } from "../client/compat/paseo-shim";
-import { resolveDshTheme } from "../client/compat/theme";
+import { resolveDshTheme, withDshTokens } from "../client/compat/theme";
 import { createWebLookups } from "../../server/web/lookups";
 import { refusal, resolveProxyUrl } from "../../server/web/net";
 import {
@@ -256,11 +257,15 @@ describe("dsh render_ui tool & Cordis apply() wiring", () => {
     const registeredRoutes: any[] = [];
     const listeners = new Map<string, ((...args: any[]) => any)[]>();
     const followups: any[] = [];
+    const steers: any[] = [];
 
     const mockAgent = {
       session: { id: "sess_apply_1" },
       followup: async (msg: unknown) => {
         followups.push(msg);
+      },
+      steer: (msg: unknown) => {
+        steers.push(msg);
       },
     };
 
@@ -333,6 +338,38 @@ describe("dsh render_ui tool & Cordis apply() wiring", () => {
       // Re-firing same turn/end does not duplicate followup
       await onSessionEvent!(fakeSession, { type: "turn/end", data: { reason: { kind: "completed" } } });
       expect(followups).toHaveLength(1);
+
+      // Same-turn feedback: at agent/turn-stopping, steer the repair into this turn.
+      const onStopping = listeners.get("agent/turn-stopping")?.[0];
+      expect(onStopping).toBeTypeOf("function");
+      const stoppingSession = {
+        id: "sess_apply_1",
+        header: {},
+        snapshotEvents: () => [
+          { type: "user/message", data: { message: { content: [{ type: "text", text: "draw more" }] } } },
+          {
+            type: "assistant/message",
+            data: { message: { id: "m2", content: [{ type: "text", text: "```ui\nBogusCard(\"oops again\")\n```" }] } },
+          },
+        ],
+      };
+      await onStopping!({ agent: { session: stoppingSession, steer: mockAgent.steer }, turn: 7, signal: new AbortController().signal });
+      expect(steers).toHaveLength(1);
+      expect(steers[0].content[0].text.startsWith(REPAIR_MARKER)).toBe(true);
+
+      // The same stopping boundary must not steer the same block twice.
+      await onStopping!({ agent: { session: stoppingSession, steer: mockAgent.steer }, turn: 7, signal: new AbortController().signal });
+      expect(steers).toHaveLength(1);
+
+      // An aborted turn is left alone.
+      const aborted = new AbortController();
+      aborted.abort();
+      await onStopping!({
+        agent: { session: { ...stoppingSession, id: "sess_aborted" }, steer: mockAgent.steer },
+        turn: 8,
+        signal: aborted.signal,
+      });
+      expect(steers).toHaveLength(1);
     } finally {
       if (prevHome === undefined) delete process.env.DSH_HOME;
       else process.env.DSH_HOME = prevHome;
@@ -471,6 +508,46 @@ describe("dsh theme palette", () => {
 
     vi.unstubAllGlobals();
     expect(resolveDshTheme().mode).toBe("light");
+  });
+
+  it("adopts the host's --dsw-alias tokens for surfaces, text and accent", () => {
+    const lightTokens: Record<string, string> = {
+      "--dsw-alias-bg-base": "#ffffff",
+      "--dsw-alias-bg-layer-1": "#fff",
+      "--dsw-alias-card-fill": "#fafafa",
+      "--dsw-alias-border-l2": "#0000001a",
+      "--dsw-alias-label-primary": "#0f1115",
+      "--dsw-alias-label-secondary": "#61666b",
+      "--dsw-alias-button-primary-fill": "#0f1115",
+      "--dsw-alias-label-primary-foreground": "#fff",
+    };
+    const light = withDshTokens("light", (name) => lightTokens[name] ?? "");
+    expect(light.surface0).toBe("#ffffff");
+    expect(light.surface2).toBe("#fafafa");
+    expect(light.border).toBe("#0000001a");
+    expect(light.foreground).toBe("#0f1115");
+    expect(light.foregroundMuted).toBe("#61666b");
+    expect(light.accent).toBe("#0f1115");
+    expect(light.accentForeground).toBe("#fff");
+    // With no token the original palette survives (Paseo/isolated hosts).
+    expect(withDshTokens("light", () => "").accent).toBe("#20744A");
+
+    const darkTokens: Record<string, string> = {
+      "--dsw-alias-bg-base": "#151517",
+      "--dsw-alias-bg-layer-1": "#232324",
+      "--dsw-alias-bg-layer-2": "#2c2c2e",
+      "--dsw-alias-border-l2": "#ffffff1f",
+      "--dsw-alias-label-primary": "#f9fafb",
+      "--dsw-alias-label-secondary": "#cfd3d6",
+      "--dsw-alias-button-primary-fill": "#f9fafb",
+      "--dsw-alias-label-primary-foreground": "#0f1115",
+    };
+    const dark = withDshTokens("dark", (name) => darkTokens[name] ?? "");
+    expect(dark.surface0).toBe("#151517");
+    expect(dark.surface2).toBe("#2c2c2e");
+    expect(dark.accent).toBe("#f9fafb");
+    expect(dark.accentForeground).toBe("#0f1115");
+    expect(dark.statusSuccess).toBe("#6cb17b");
   });
 });
 
@@ -746,7 +823,7 @@ describe("web net proxy resolution & refusal", () => {
 
 describe("dsh 0.3 / cordis 4.2 compatibility", () => {
   it("declares engines.dsh compatible with both 0.2.x and 0.3.x (including rc prereleases)", async () => {
-    const pkgPath = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../package.json");
+    const pkgPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../package.json");
     const raw = await import("node:fs/promises").then((fs) => fs.readFile(pkgPath, "utf8"));
     const pkg = JSON.parse(raw) as { engines?: { dsh?: string }; peerDependencies?: Record<string, string> };
     expect(pkg.engines?.dsh).toBe(">=0.2.1-rc.1 <0.4.0-0");

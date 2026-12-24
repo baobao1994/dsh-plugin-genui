@@ -114,7 +114,10 @@ export function apply(ctx: CordisContext): void {
   const sendPromptToSession = async (sessionId: string, text: string): Promise<void> => {
     const binding = sessionsSvc?.binding?.(sessionId);
     if (binding?.session?.prompt) {
-      await binding.session.prompt([{ type: "text", text }], "steer");
+      // DSH defines `steer` as interrupting the running turn. A card's Send is
+      // a user message like any other: queue it when a turn is in flight and
+      // let the host place it in the transcript when the session is idle.
+      await binding.session.prompt([{ type: "text", text }], "queue");
     }
   };
 

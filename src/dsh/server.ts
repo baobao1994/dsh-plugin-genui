@@ -586,8 +586,26 @@ export function apply(ctx: Context, config: unknown): void {
     // optional tools
   }
 
-  // 4. Auto-repair broken ```ui blocks on turn/end
+  // 4. Auto-repair broken ```ui blocks: steer diagnostics at turn-stopping
+  // (same turn), with the turn/end follow-up as the cross-turn fallback.
   const repairedKeys = new Set<string>();
+  const repairedSameTurn = new Set<string>();
+  const repairPromptFor = async (
+    sessionId: string,
+    events: unknown,
+  ): Promise<{ key: string; prompt: string } | null> => {
+    if (!Array.isArray(events) || events.length === 0) return null;
+    const { key, messages } = collectAssistantReply(events);
+    if (!key || messages.length === 0) return null;
+    const hasClosedUiBlock = messages.some(
+      (msg) => findFences(msg.split("\n")).filter((f) => f.language === "ui" && f.closed).length > 0,
+    );
+    if (!hasClosedUiBlock) return null;
+    const prompt = await repairRequest(messages, (request) =>
+      loadAgentFile(bridge, sessionId, request.path, request),
+    );
+    return prompt ? { key, prompt } : null;
+  };
   try {
     anyCtx.inject(["sessions", "agents"], (scope: any) => {
       latestAgentsSvc = scope.agents;
@@ -600,24 +618,10 @@ export function apply(ctx: Context, config: unknown): void {
           if (event?.data?.reason?.kind !== "completed") return;
           if (!session?.id || session?.header?.parentSession) return;
 
-          const events = session.snapshotEvents?.();
-          if (!Array.isArray(events) || events.length === 0) return;
-          const { key, messages } = collectAssistantReply(events);
-          if (!key || messages.length === 0) return;
-
-          const dedupeKey = `${session.id}:${key}`;
+          const found = await repairPromptFor(session.id, session.snapshotEvents?.());
+          if (!found) return;
+          const dedupeKey = `${session.id}:${found.key}`;
           if (repairedKeys.has(dedupeKey)) return;
-          const hasClosedUiBlock = messages.some(
-            (msg) => findFences(msg.split("\n")).filter((f) => f.language === "ui" && f.closed).length > 0,
-          );
-          if (!hasClosedUiBlock) {
-            return;
-          }
-
-          const prompt = await repairRequest(messages, (request) =>
-            loadAgentFile(bridge, session.id, request.path, request),
-          );
-          if (!prompt) return;
 
           rememberKeyBounded(repairedKeys, dedupeKey, MAX_REPAIRED_KEYS);
           const agent = scope.agents?.get?.(session.id);
@@ -625,14 +629,46 @@ export function apply(ctx: Context, config: unknown): void {
           await agent.followup({
             id: randomUUID(),
             role: "user",
-            content: [{ type: "text", text: prompt }],
+            content: [{ type: "text", text: found.prompt }],
             source: { kind: "user" },
           });
+        },
+      );
+      // `agent/turn-stopping` is awaited before the turn settles: steering here
+      // makes the model repair its fence inside the same turn instead of
+      // ending the turn and waiting for a follow-up turn.
+      const disposeStopping = scope.on?.(
+        "agent/turn-stopping",
+        async (payload: any) => {
+          const settings = store.read();
+          if (!settings.autoInstructions || !settings.autoRepair) return;
+          const agent = payload?.agent;
+          const session = agent?.session;
+          if (!agent || !session?.id || session?.header?.parentSession) return;
+          if (payload?.signal?.aborted) return;
+
+          const found = await repairPromptFor(session.id, session.snapshotEvents?.());
+          if (!found) return;
+
+          const turnKey = `${session.id}:${payload?.turn ?? "?"}:${found.key}`;
+          if (repairedSameTurn.has(turnKey)) return;
+          rememberKeyBounded(repairedSameTurn, turnKey, MAX_REPAIRED_KEYS);
+          try {
+            agent.steer?.({
+              id: randomUUID(),
+              role: "user",
+              content: [{ type: "text", text: found.prompt }],
+              source: { kind: "user" },
+            });
+          } catch {
+            // A turn that closed while the diagnosis was loading is left alone.
+          }
         },
       );
       return () => {
         if (latestAgentsSvc === scope.agents) latestAgentsSvc = undefined;
         if (typeof disposeListener === "function") disposeListener();
+        if (typeof disposeStopping === "function") disposeStopping();
       };
     });
   } catch {

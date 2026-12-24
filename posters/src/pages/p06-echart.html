@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>06 echart</title>
+<link rel="stylesheet" href="../poster.css">
+<style>
+  .p6 .title { font-size: 36px; letter-spacing: -1.1px; margin-top: 15px; }
+  .p6 .title .hl { color: var(--green); }
+  .p6 .shotrow { position: relative; margin-top: 28px; }
+  .p6 .pin { top: -12px; right: 8px; }
+
+  .p6 .facts { display: flex; gap: 8px; margin-top: 16px; }
+  .p6 .fact {
+    flex: 1;
+    border: 1px solid rgba(20, 22, 21, 0.08);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.72);
+    padding: 8px 10px 9px;
+  }
+  .p6 .fact b { display: block; color: #1B6A43; font-size: 11.5px; font-weight: 800; margin-bottom: 2px; }
+  .p6 .fact span { display: block; color: #6B7670; font-size: 9.5px; font-weight: 500; white-space: nowrap; }
+  .p6 .closing {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #65726B;
+  }
+  .p6 .closing b { color: var(--green); }
+</style>
+</head>
+<body>
+<div class="page p6">
+
+  <!-- 右上角账号角标（与左侧 tag 同一行；头像由 CSS 裁圆） -->
+  <div class="poster-brand" aria-label="牛马集结">
+    <img class="avatar" src="../assets/niuma-avatar.png" alt="牛马集结头像">
+    <span class="name">牛马集结</span>
+  </div>
+  <div class="tag"><i class="dot"></i>本轮新组件 · EChart</div>
+  <h1 class="title">数据图表，<br>直接<span class="hl">长在回答里</span></h1>
+  <p class="sub" style="margin-top:9px">完整 <em>ECharts 6 option</em>：tooltip / dataZoom / visualMap 都能用</p>
+
+  <div class="shotrow">
+    <div class="shot">
+      <div class="winbar"><i></i><i></i><i></i><span class="addr">DSH · Gen-UI Gallery · EChart</span></div>
+      <img src="../../../docs/screenshots/echart-full-option.png" alt="ECharts 完整 option 示例">
+    </div>
+    <span class="pin"><b>1</b>完整 option 直传</span>
+  </div>
+
+  <div class="facts">
+    <div class="fact"><b>tooltip / 图例</b><span>悬停查看数据点</span></div>
+    <div class="fact"><b>dataZoom</b><span>缩放时间范围</span></div>
+    <div class="fact"><b>visualMap</b><span>热力 / 连续映射</span></div>
+  </div>
+
+  <div class="closing"><span class="st st--go"><i></i>安全清洗</span><span>HTML / url() 字符串过滤，tooltip 固定 richText</span></div>
+
+  <div class="pager">
+    <span class="brand"><i></i>生成式交互 UI 笔记</span>
+    <span class="idx"><b>06</b> / 12</span>
+  </div>
+</div>
+</body>
+</html>

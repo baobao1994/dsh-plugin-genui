@@ -124,7 +124,7 @@ describe("dsh-plugin-genui core, instructions, and gallery", () => {
     expect(roots[2].props.rows).toEqual([["x", 3], ["y", 1], ["z", 2]]);
   });
 
-  it("covers all 86 catalog components in the gallery and compiles + evaluates every gallery spec", async () => {
+  it("covers every catalog component in the gallery and compiles + evaluates every gallery spec", async () => {
     const files = await listGallery();
     expect(files.length).toBeGreaterThanOrEqual(170);
 

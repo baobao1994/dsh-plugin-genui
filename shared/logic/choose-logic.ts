@@ -64,6 +64,22 @@ export function togglePick(picked: readonly Value[], option: Scalar, options: re
   ];
 }
 
+/**
+ * `togglePick` with an optional selection ceiling: unticking always works, and
+ * ticking an extra option past `max` leaves the selection unchanged. A `max`
+ * below 1 (or absent) means no ceiling.
+ */
+export function boundedTogglePick(
+  picked: readonly Value[],
+  option: Scalar,
+  options: readonly Scalar[],
+  max: number | null,
+): Value[] {
+  if (picked.includes(option)) return togglePick(picked, option, options);
+  if (max !== null && max >= 1 && picked.length >= max) return [...picked];
+  return togglePick(picked, option, options);
+}
+
 // ── Swatches ─────────────────────────────────────────────────────────────────
 
 export interface Swatch {

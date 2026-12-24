@@ -54,10 +54,23 @@ var COMPONENTS = {
     group: "Layout",
     params: []
   },
+  When: {
+    group: "Layout",
+    params: [{ name: "condition", kind: "any" }, children],
+    summary: 'conditional sugar: render children only when condition is truthy, e.g. When($plan == "Pro", [Slider($n, 1, 50)])'
+  },
   Text: {
     group: "Content",
     params: [{ name: "text", kind: "text" }, tone],
     summary: "markdown"
+  },
+  Math: {
+    group: "Content",
+    params: [
+      { name: "tex", kind: "string" },
+      { name: "display", kind: "boolean", optional: true }
+    ],
+    summary: "KaTeX formula; display:true for a block equation. Write \\\\frac in the DSL string for LaTeX \\frac"
   },
   Callout: {
     group: "Content",
@@ -125,6 +138,15 @@ var COMPONENTS = {
     ],
     summary: "series: numbers or {name: numbers | {values, tone}}; scatter: labels are the x values; heatmap: one series per row"
   },
+  EChart: {
+    group: "Data",
+    params: [
+      { name: "option", kind: "any" },
+      { name: "height", kind: "number", optional: true },
+      { name: "title", kind: "string", optional: true }
+    ],
+    summary: 'full ECharts option object: e.g. {tooltip:{trigger:"axis"}, xAxis:{type:"category", data:[...]}, yAxis:{}, series:[{type:"line", data:[...]}]}; adds tooltip/dataZoom/visualMap (heavy engine loads on demand). Use Chart for a small static chart'
+  },
   Sparkline: {
     group: "Data",
     params: [{ name: "values", kind: "list" }, tone]
@@ -183,6 +205,14 @@ var COMPONENTS = {
     ],
     summary: "details {nodeId: text or components} open when that node is clicked"
   },
+  Mermaid: {
+    group: "Data",
+    params: [
+      { name: "code", kind: "string" },
+      { name: "title", kind: "string", optional: true }
+    ],
+    summary: "real Mermaid for class / state / ER / gantt / pie and more; pass the diagram source without fences; use Diagram for flowcharts/sequence with details"
+  },
   Slider: {
     group: "Inputs",
     params: [
@@ -214,12 +244,12 @@ var COMPONENTS = {
   Choice: {
     group: "Inputs",
     params: [{ name: "value", kind: "binding", holds: "scalar" }, { name: "options", kind: "list" }, label],
-    summary: "short options"
+    summary: "single-select short options"
   },
   Radio: {
     group: "Inputs",
     params: [{ name: "value", kind: "binding", holds: "scalar" }, { name: "options", kind: "list" }, label],
-    summary: "{value,detail} options"
+    summary: "single-select; one clickable row per option: {value, detail?}"
   },
   Select: {
     group: "Inputs",
@@ -228,8 +258,15 @@ var COMPONENTS = {
   },
   Checklist: {
     group: "Inputs",
-    params: [{ name: "value", kind: "binding", holds: "list" }, { name: "options", kind: "list" }, label],
-    summary: "multi-select, state []"
+    params: [
+      { name: "value", kind: "binding", holds: "list" },
+      { name: "options", kind: "list" },
+      label,
+      { name: "max", kind: "number", optional: true },
+      { name: "min", kind: "number", optional: true },
+      { name: "required", kind: "boolean", optional: true }
+    ],
+    summary: "multi-select: state must start []; options are strings or {value,label?,detail?,meta?,icon?,recommended?,disabled?,reason?}; the whole row is clickable and carries its own description; max: N caps picks; min: N / required: true block the sibling Form submit until enough are picked"
   },
   ListEditor: {
     group: "Inputs",
@@ -338,6 +375,26 @@ var COMPONENTS = {
     ],
     summary: "numbered pins on an image: {x, y (% across, down), title, text?}"
   },
+  Visual: {
+    group: "Media",
+    params: [
+      { name: "html", kind: "text" },
+      { name: "title", kind: "string", optional: true },
+      { name: "height", kind: "number", optional: true }
+    ],
+    summary: "self-contained HTML in a sandboxed iframe inside the card (same no-network sandbox as ```app); for an inline mini tool or preview"
+  },
+  Scene3D: {
+    group: "Media",
+    params: [
+      { name: "meshes", kind: "list" },
+      { name: "title", kind: "string", optional: true },
+      { name: "height", kind: "number", optional: true },
+      { name: "ambient", kind: "number", optional: true },
+      { name: "background", kind: "string", optional: true }
+    ],
+    summary: "three.js primitives: {shape: box|sphere|cone|cylinder|torus, color?, position?: [x,y,z], rotation?: [x,y,z] radians, scale?, size?}; drag to orbit, wheel to zoom, double-click reset"
+  },
   Entity: {
     group: "Content",
     params: [
@@ -408,7 +465,7 @@ var COMPONENTS = {
   OptionCards: {
     group: "Inputs",
     params: [{ name: "value", kind: "binding" }, { name: "options", kind: "list" }, label, comments],
-    summary: "picture or detail options {value, title?, detail?, image?, icon?}; a list state picks several"
+    summary: "picture or detail cards {value, title?, detail?, image?, icon?}; a list state picks several; use Choice/Checklist for dense lists"
   },
   Swatches: {
     group: "Inputs",
@@ -427,7 +484,7 @@ var COMPONENTS = {
   FollowUps: {
     group: "Inputs",
     params: [{ name: "prompts", kind: "list" }],
-    summary: "suggested next questions; a tap sends one"
+    summary: "single-click suggested next questions; a tap sends one \u2014 for choosing several items after a summary use Checklist + Form/Button instead"
   },
   Walkthrough: {
     group: "Widgets",
@@ -1017,28 +1074,28 @@ var Lexer = defineClass(
       this.advance();
       const quasis = [];
       const parts = [];
-      let text = "";
+      let text2 = "";
       for (; ; ) {
         const c = this.src[this.i];
         if (c === void 0) {
           this.diagnostics.report(pos, "unterminated template: close it with `");
-          quasis.push(text);
+          quasis.push(text2);
           return { ...pos, t: "tpl", quasis, parts };
         }
         if (c === "`") {
           this.advance();
-          quasis.push(text);
+          quasis.push(text2);
           return { ...pos, t: "tpl", quasis, parts };
         }
         if (c === "\\") {
-          text += this.escape() ?? "";
+          text2 += this.escape() ?? "";
         } else if (c === "$" && this.src[this.i + 1] === "{") {
           this.advance(2);
-          quasis.push(text);
-          text = "";
+          quasis.push(text2);
+          text2 = "";
           parts.push(this.run(true));
         } else {
-          text += c;
+          text2 += c;
           this.advance();
         }
       }
@@ -1565,9 +1622,9 @@ var NAME = /[A-Za-z_:][-A-Za-z0-9_:.]*/y;
 var ATTRIBUTE = /\s+([A-Za-z_:][-A-Za-z0-9_:.]*)\s*=\s*("([^"<]*)"|'([^'<]*)')/y;
 var TAG_END = /\s*(\/?)>/y;
 var PREDEFINED = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'" };
-function lineAt(text, index) {
+function lineAt(text2, index) {
   let line = 1;
-  for (let at2 = text.indexOf("\n"); at2 !== -1 && at2 < index; at2 = text.indexOf("\n", at2 + 1)) line++;
+  for (let at2 = text2.indexOf("\n"); at2 !== -1 && at2 < index; at2 = text2.indexOf("\n", at2 + 1)) line++;
   return line;
 }
 function decode(raw, source, start) {
@@ -1586,75 +1643,75 @@ function decode(raw, source, start) {
   });
 }
 function parseXml(source) {
-  const text = source.startsWith("\uFEFF") ? source.slice(1) : source;
+  const text2 = source.startsWith("\uFEFF") ? source.slice(1) : source;
   const stack = [];
   let root = null;
   let index = 0;
   const fail = (message, at2 = index) => {
-    throw new JUnitError(`line ${lineAt(text, at2)}: ${message}`);
+    throw new JUnitError(`line ${lineAt(text2, at2)}: ${message}`);
   };
   const skipPast = (terminator, what) => {
-    const end = text.indexOf(terminator, index);
+    const end = text2.indexOf(terminator, index);
     if (end === -1) fail(`${what} never closes`);
     index = end + terminator.length;
   };
-  while (index < text.length) {
-    const open3 = text.indexOf("<", index);
-    const chunkEnd = open3 === -1 ? text.length : open3;
+  while (index < text2.length) {
+    const open3 = text2.indexOf("<", index);
+    const chunkEnd = open3 === -1 ? text2.length : open3;
     if (chunkEnd > index) {
-      const chunk = text.slice(index, chunkEnd);
+      const chunk = text2.slice(index, chunkEnd);
       const current = stack[stack.length - 1];
       if (current === void 0) {
         if (chunk.trim() !== "") fail(root === null ? "text before the root element" : "text after the root element");
       } else {
-        current.text += decode(chunk, text, index);
+        current.text += decode(chunk, text2, index);
       }
       index = chunkEnd;
       if (open3 === -1) break;
     }
-    if (text.startsWith("<!--", index)) {
+    if (text2.startsWith("<!--", index)) {
       skipPast("-->", "a comment");
-    } else if (text.startsWith("<![CDATA[", index)) {
+    } else if (text2.startsWith("<![CDATA[", index)) {
       const current = stack[stack.length - 1];
       if (current === void 0) fail("CDATA outside an element");
       const start = index + 9;
-      const end = text.indexOf("]]>", start);
+      const end = text2.indexOf("]]>", start);
       if (end === -1) fail("a CDATA section never closes");
-      current.text += text.slice(start, end);
+      current.text += text2.slice(start, end);
       index = end + 3;
-    } else if (text.startsWith("<!", index)) {
+    } else if (text2.startsWith("<!", index)) {
       fail("DOCTYPE and other declarations are not read; a JUnit report needs none");
-    } else if (text.startsWith("<?", index)) {
+    } else if (text2.startsWith("<?", index)) {
       skipPast("?>", "a processing instruction");
-    } else if (text.startsWith("</", index)) {
+    } else if (text2.startsWith("</", index)) {
       NAME.lastIndex = index + 2;
-      const name2 = NAME.exec(text)?.[0];
+      const name2 = NAME.exec(text2)?.[0];
       if (name2 === void 0) fail("a closing tag without a name");
       const current = stack.pop();
       if (current === void 0) fail(`</${name2}> closes nothing`);
       if (current.name !== name2) fail(`</${name2}> closes <${current.name}>`);
       const close = /\s*>/y;
       close.lastIndex = index + 2 + name2.length;
-      if (close.exec(text) === null) fail(`</${name2}> is malformed`);
+      if (close.exec(text2) === null) fail(`</${name2}> is malformed`);
       index = close.lastIndex;
     } else {
       NAME.lastIndex = index + 1;
-      const name2 = NAME.exec(text)?.[0];
+      const name2 = NAME.exec(text2)?.[0];
       if (name2 === void 0) fail('a "<" that starts no tag (write &lt;)');
       let at2 = index + 1 + name2.length;
       const attributes = /* @__PURE__ */ new Map();
       for (; ; ) {
         ATTRIBUTE.lastIndex = at2;
-        const attribute2 = ATTRIBUTE.exec(text);
+        const attribute2 = ATTRIBUTE.exec(text2);
         if (attribute2 === null) break;
         const [, key, , doubleQuoted, singleQuoted] = attribute2;
         if (attributes.has(key)) fail(`<${name2}> repeats the attribute ${key}`, at2);
         const raw = doubleQuoted ?? singleQuoted;
-        attributes.set(key, decode(raw, text, at2 + attribute2[0].indexOf(raw)));
+        attributes.set(key, decode(raw, text2, at2 + attribute2[0].indexOf(raw)));
         at2 = ATTRIBUTE.lastIndex;
       }
       TAG_END.lastIndex = at2;
-      const end = TAG_END.exec(text);
+      const end = TAG_END.exec(text2);
       if (end === null) fail(`<${name2}> is malformed`, at2);
       if (stack.length === 0 && root !== null) fail("a second root element");
       if (stack.length >= MAX_DEPTH) fail(`elements are nested more than ${MAX_DEPTH} deep`);
@@ -1665,7 +1722,7 @@ function parseXml(source) {
       index = TAG_END.lastIndex;
     }
   }
-  if (stack.length > 0) fail(`<${stack[stack.length - 1].name}> never closes`, text.length);
+  if (stack.length > 0) fail(`<${stack[stack.length - 1].name}> never closes`, text2.length);
   if (root === null) throw new JUnitError("the file has no XML element");
   return root;
 }
@@ -1706,7 +1763,7 @@ function testRecord(testcase, suite) {
   const message = problem !== void 0 ? problemText(problem) : skipped !== void 0 ? problemText(skipped) : null;
   if (message !== null) record5.message = message;
   if (problem !== void 0) {
-    const output2 = testcase.children.filter((child2) => child2.name === "system-out" || child2.name === "system-err").map((child2) => child2.text.trim()).filter((text) => text !== "").join("\n");
+    const output2 = testcase.children.filter((child2) => child2.name === "system-out" || child2.name === "system-err").map((child2) => child2.text.trim()).filter((text2) => text2 !== "").join("\n");
     if (output2 !== "") record5.output = output2;
   }
   return record5;
@@ -1844,10 +1901,10 @@ function snippetRangeError(from, to) {
   if (from !== null && to !== null && from > to) return `\`from\` (${from}) is after \`to\` (${to})`;
   return null;
 }
-function snippetLines(text, from, to) {
+function snippetLines(text2, from, to) {
   const rangeError = snippetRangeError(from, to);
   if (rangeError !== null) return { code: null, error: rangeError };
-  const lines = text.split(/\r?\n/);
+  const lines = text2.split(/\r?\n/);
   if (lines[lines.length - 1] === "") lines.pop();
   if (lines.length === 0) return { code: null, error: "the file is empty" };
   const start = from ?? 1;
@@ -1942,8 +1999,8 @@ function languageOf(path4) {
   const extension = /\.([^.]+)$/.exec(name2)?.[1];
   return extension !== void 0 && Object.hasOwn(LANGUAGES, extension) ? LANGUAGES[extension] : null;
 }
-function parseDataFile(path4, text) {
-  const body = text.startsWith("\uFEFF") ? text.slice(1) : text;
+function parseDataFile(path4, text2) {
+  const body = text2.startsWith("\uFEFF") ? text2.slice(1) : text2;
   const extension = /\.([^./\\]+)$/.exec(path4)?.[1].toLowerCase();
   let value;
   try {
@@ -1985,9 +2042,9 @@ var DataError = defineClass(
   void 0,
   Error
 );
-function parseJsonLines(text) {
+function parseJsonLines(text2) {
   const values = [];
-  text.split(/\r?\n/).forEach((line, index) => {
+  text2.split(/\r?\n/).forEach((line, index) => {
     if (line.trim() === "") return;
     try {
       values.push(JSON.parse(line));
@@ -1997,7 +2054,7 @@ function parseJsonLines(text) {
   });
   return values;
 }
-function parseCsv(text) {
+function parseCsv(text2) {
   const records = [];
   let record5 = [];
   let field3 = "";
@@ -2012,24 +2069,24 @@ function parseCsv(text) {
     if (record5.length > 1 || record5[0] !== "") records.push(record5);
     record5 = [];
   };
-  while (i < text.length) {
-    const char = text[i];
+  while (i < text2.length) {
+    const char = text2[i];
     if (char === '"' && field3 === "") {
       const start = line;
       i++;
       for (; ; ) {
-        if (i >= text.length) throw new DataError(`a quoted field starting on line ${start} never closes`);
-        if (text[i] === '"') {
-          if (text[i + 1] !== '"') break;
+        if (i >= text2.length) throw new DataError(`a quoted field starting on line ${start} never closes`);
+        if (text2[i] === '"') {
+          if (text2[i + 1] !== '"') break;
           field3 += '"';
           i += 2;
         } else {
-          if (text[i] === "\n") line++;
-          field3 += text[i++];
+          if (text2[i] === "\n") line++;
+          field3 += text2[i++];
         }
       }
       i++;
-      const next = text[i];
+      const next = text2[i];
       if (next !== void 0 && next !== "," && next !== "\n" && next !== "\r") {
         throw new DataError(`unexpected text after a closing quote on line ${line}`);
       }
@@ -2038,7 +2095,7 @@ function parseCsv(text) {
       i++;
     } else if (char === "\n" || char === "\r") {
       endRecord();
-      i += char === "\r" && text[i + 1] === "\n" ? 2 : 1;
+      i += char === "\r" && text2[i + 1] === "\n" ? 2 : 1;
       line++;
     } else {
       field3 += char;
@@ -2064,13 +2121,13 @@ function table(records) {
   });
 }
 var NUMBER2 = /^-?(0|[1-9]\d*)(\.\d+)?([eE][-+]?\d+)?$/;
-function cell(text) {
-  const trimmed = text.trim();
+function cell(text2) {
+  const trimmed = text2.trim();
   if (trimmed === "") return null;
   if (NUMBER2.test(trimmed)) return Number(trimmed);
   const lower = trimmed.toLowerCase();
   if (lower === "true" || lower === "false") return lower === "true";
-  return text;
+  return text2;
 }
 function check(root) {
   if (Array.isArray(root) && root.length > LIMITS.loadedListLength) {
@@ -2861,17 +2918,17 @@ function normalizeChartSeries(value) {
   }
   return { ok: false, detail: describe2(value) };
 }
-function checkString(text, pos) {
-  if (text.length > MAX_STRING_LENGTH) {
+function checkString(text2, pos) {
+  if (text2.length > MAX_STRING_LENGTH) {
     throw new RuntimeError(pos, `text longer than ${MAX_STRING_LENGTH} characters`);
   }
-  return text;
+  return text2;
 }
-function checkLength(list2, pos) {
-  if (list2.length > LIMITS.listLength) {
-    throw new RuntimeError(pos, `lists are limited to ${LIMITS.listLength} items (got ${list2.length})`);
+function checkLength(list3, pos) {
+  if (list3.length > LIMITS.listLength) {
+    throw new RuntimeError(pos, `lists are limited to ${LIMITS.listLength} items (got ${list3.length})`);
   }
-  return list2;
+  return list3;
 }
 function toText(value, pos) {
   if (value === null) return "";
@@ -2905,9 +2962,9 @@ function fmt(value, digits, most = 2) {
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   return fraction === void 0 ? grouped : `${grouped}.${fraction}`;
 }
-function at(list2, index) {
-  const from = Math.trunc(index) < 0 ? list2.length + Math.trunc(index) : Math.trunc(index);
-  return from >= 0 && from < list2.length ? list2[from] : null;
+function at(list3, index) {
+  const from = Math.trunc(index) < 0 ? list3.length + Math.trunc(index) : Math.trunc(index);
+  return from >= 0 && from < list3.length ? list3[from] : null;
 }
 function typeOf(value) {
   if (typeof value === "number" || typeof value === "string" || typeof value === "boolean") return typeof value;
@@ -2951,11 +3008,11 @@ var Interpreter = defineClass(
         case "literal":
           return expr.value;
         case "template": {
-          let text = expr.quasis[0];
+          let text2 = expr.quasis[0];
           expr.parts.forEach((part, index) => {
-            text += toText(this.expr(part, scope), part.pos) + expr.quasis[index + 1];
+            text2 += toText(this.expr(part, scope), part.pos) + expr.quasis[index + 1];
           });
-          return checkString(text, expr.pos);
+          return checkString(text2, expr.pos);
         }
         case "state":
           return Object.hasOwn(this.state, expr.name) ? this.state[expr.name] : null;
@@ -3241,8 +3298,8 @@ var Interpreter = defineClass(
         } else if (isNode(item)) {
           out.push(item);
         } else if (isAction(item) && item.type !== "set") {
-          const text = item.type === "openUrl" ? `Open ${new URL(item.url).host}` : item.type === "copy" ? "Copy" : item.text;
-          out.push(this.node("Button", `${key}.${out.length}`, { label: text, action: [item], variant: null, icon: null }, pos));
+          const text2 = item.type === "openUrl" ? `Open ${new URL(item.url).host}` : item.type === "copy" ? "Copy" : item.text;
+          out.push(this.node("Button", `${key}.${out.length}`, { label: text2, action: [item], variant: null, icon: null }, pos));
         } else {
           throw new RuntimeError(pos, `${label5} must be components or text, got ${describe2(item)}`);
         }
@@ -3276,17 +3333,17 @@ var Interpreter = defineClass(
       if (value === null || typeof value === "object") {
         throw new RuntimeError(first3.pos, `${call.name} needs text, got ${describe2(value)}`);
       }
-      const text = String(value);
+      const text2 = String(value);
       switch (call.name) {
         case "Send":
-          return { kind: "action", type: "send", text };
+          return { kind: "action", type: "send", text: text2 };
         case "Copy":
-          return { kind: "action", type: "copy", text };
+          return { kind: "action", type: "copy", text: text2 };
         case "Queue":
-          return { kind: "action", type: "queue", text };
+          return { kind: "action", type: "queue", text: text2 };
         case "OpenUrl":
-          if (!/^https?:\/\//i.test(text)) throw new RuntimeError(first3.pos, "OpenUrl needs an http:// or https:// URL");
-          return { kind: "action", type: "openUrl", url: text };
+          if (!/^https?:\/\//i.test(text2)) throw new RuntimeError(first3.pos, "OpenUrl needs an http:// or https:// URL");
+          return { kind: "action", type: "openUrl", url: text2 };
       }
       throw new RuntimeError(call.pos, `unknown action \`${call.name}\``);
     },
@@ -3300,10 +3357,10 @@ var Interpreter = defineClass(
           positions.push(expr.pos);
           continue;
         }
-        const list2 = this.expr(expr.value, scope);
-        if (!isList(list2)) throw new RuntimeError(expr.pos, `\`...\` needs a list here, got ${describe2(list2)}`);
-        checkLength(list2, expr.pos);
-        for (const item of list2) {
+        const list3 = this.expr(expr.value, scope);
+        if (!isList(list3)) throw new RuntimeError(expr.pos, `\`...\` needs a list here, got ${describe2(list3)}`);
+        checkLength(list3, expr.pos);
+        for (const item of list3) {
           values.push(item);
           positions.push(expr.pos);
         }
@@ -3450,7 +3507,7 @@ var Interpreter = defineClass(
             return [...receiver].reverse();
           case "flat": {
             const depth = args.length > 0 ? numberAt(0) : 1;
-            const flatten = (list2, level) => checkLength(list2.flatMap((item) => isList(item) && level > 0 ? flatten(item, level - 1) : [item]), call.pos);
+            const flatten = (list3, level) => checkLength(list3.flatMap((item) => isList(item) && level > 0 ? flatten(item, level - 1) : [item]), call.pos);
             return flatten(receiver, depth);
           }
         }
@@ -3515,17 +3572,17 @@ var Interpreter = defineClass(
       throw new RuntimeError(call.pos, `\`${label5}\` is not available on ${describe2(receiver)}`);
     },
     /** A sorted copy; without a comparator, numbers sort numerically and anything else as text. */
-    sort(list2, call, scope) {
-      checkLength(list2, call.pos);
+    sort(list3, call, scope) {
+      checkLength(list3, call.pos);
       const fn = call.args[0] && functionArg(call.args[0], this.program.named, "sort");
       if (fn === void 0) {
-        return [...list2].sort(
+        return [...list3].sort(
           (a, b) => typeof a === "number" && typeof b === "number" ? a - b : toText(a, call.pos).localeCompare(toText(b, call.pos))
         );
       }
       if (fn.type !== "arrow") throw new RuntimeError(call.pos, "`.sort()` takes a function, as in `(a, b) => a.price - b.price`");
       const [aName, bName] = fn.params;
-      return [...list2].sort((a, b) => {
+      return [...list3].sort((a, b) => {
         let inner = scope;
         if (aName !== void 0) inner = { name: aName, value: a, parent: inner };
         if (bName !== void 0) inner = { name: bName, value: b, parent: inner };
@@ -3533,26 +3590,26 @@ var Interpreter = defineClass(
       });
     },
     /** `.reduce(fn, start?)`; without `start` the first item starts the total. */
-    reduce(list2, call, scope) {
-      checkLength(list2, call.pos);
+    reduce(list3, call, scope) {
+      checkLength(list3, call.pos);
       const fn = call.args[0] && functionArg(call.args[0], this.program.named, "reduce");
       if (fn?.type !== "arrow") throw new RuntimeError(call.pos, "`.reduce()` takes a function, as in `(total, x) => total + x.price, 0`");
-      if (call.args.length < 2 && list2.length === 0) {
+      if (call.args.length < 2 && list3.length === 0) {
         throw new RuntimeError(call.pos, "`.reduce()` on an empty list needs a starting value, as in `.reduce(f, 0)`");
       }
       const [totalName, itemName, indexName] = fn.params;
-      let total2 = call.args.length > 1 ? this.expr(call.args[1], scope) : list2[0];
-      for (let index = call.args.length > 1 ? 0 : 1; index < list2.length; index++) {
+      let total2 = call.args.length > 1 ? this.expr(call.args[1], scope) : list3[0];
+      for (let index = call.args.length > 1 ? 0 : 1; index < list3.length; index++) {
         let inner = scope;
         if (totalName !== void 0) inner = { name: totalName, value: total2, parent: inner };
-        if (itemName !== void 0) inner = { name: itemName, value: list2[index], parent: inner };
+        if (itemName !== void 0) inner = { name: itemName, value: list3[index], parent: inner };
         if (indexName !== void 0) inner = { name: indexName, value: index, parent: inner };
         total2 = this.expr(fn.body, inner);
       }
       return total2;
     },
-    lambdaMethod(list2, call, scope) {
-      checkLength(list2, call.pos);
+    lambdaMethod(list3, call, scope) {
+      checkLength(list3, call.pos);
       const fn = call.args[0] && functionArg(call.args[0], this.program.named, call.name);
       if (fn?.type !== "arrow") throw new RuntimeError(call.pos, `\`.${call.name}()\` takes a function, as in \`x => x.price\``);
       const [itemName, indexName] = fn.params;
@@ -3566,7 +3623,7 @@ var Interpreter = defineClass(
         case "map":
         case "flatMap": {
           const base = this.suffix;
-          const out = list2.map((item, index) => {
+          const out = list3.map((item, index) => {
             this.suffix = `${base}#${index}`;
             return apply2(item, index);
           });
@@ -3574,15 +3631,15 @@ var Interpreter = defineClass(
           return call.name === "map" ? out : checkLength(out.flatMap((item) => isList(item) ? item : [item]), call.pos);
         }
         case "findIndex":
-          return list2.findIndex((item, index) => truthy(apply2(item, index)));
+          return list3.findIndex((item, index) => truthy(apply2(item, index)));
         case "filter":
-          return list2.filter((item, index) => truthy(apply2(item, index)));
+          return list3.filter((item, index) => truthy(apply2(item, index)));
         case "find":
-          return list2.find((item, index) => truthy(apply2(item, index))) ?? null;
+          return list3.find((item, index) => truthy(apply2(item, index))) ?? null;
         case "some":
-          return list2.some((item, index) => truthy(apply2(item, index)));
+          return list3.some((item, index) => truthy(apply2(item, index)));
         default:
-          return list2.every((item, index) => truthy(apply2(item, index)));
+          return list3.every((item, index) => truthy(apply2(item, index)));
       }
     }
   }
@@ -3618,6 +3675,68 @@ function evaluate(program, state, data = NO_DATA) {
   return { roots, diagnostics: interpreter.diagnostics.items };
 }
 
+// shared/logic/values.ts
+function isObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function isScalar(value) {
+  return value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean";
+}
+function text(value) {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return "";
+}
+function optionalText(value) {
+  return value === void 0 || value === null ? null : text(value);
+}
+function list(value) {
+  return Array.isArray(value) ? value : [];
+}
+var NUMBER_FORMAT = new Intl.NumberFormat("en-US", {
+  maximumFractionDigits: 2
+});
+
+// shared/logic/fieldLogic.ts
+function checklistField(value) {
+  const shown = optionalText(value);
+  return shown === null || shown.trim() === "" ? null : shown.trim();
+}
+function checklistOptions(options) {
+  if (!Array.isArray(options)) return null;
+  return list(options).flatMap((option) => {
+    if (isScalar(option)) {
+      if (option === null) return [];
+      return [{
+        value: option,
+        label: String(option),
+        detail: null,
+        meta: null,
+        icon: null,
+        recommended: false,
+        disabled: false,
+        reason: null
+      }];
+    }
+    if (!isObject(option)) return [];
+    const entry = option;
+    const label5 = checklistField(entry.label) ?? checklistField(entry.title);
+    const value = isScalar(entry.value) && entry.value !== null ? entry.value : label5;
+    if (value === null || value === void 0) return [];
+    const detail = checklistField(entry.detail) ?? checklistField(entry.hint);
+    return [{
+      value,
+      label: label5 ?? String(value),
+      detail: detail === "" ? null : detail,
+      meta: checklistField(entry.meta),
+      icon: checklistField(entry.icon),
+      recommended: entry.recommended === true,
+      disabled: entry.disabled === true,
+      reason: checklistField(entry.reason)
+    }];
+  });
+}
+
 // shared/core/form.ts
 var NUMBER3 = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 
@@ -3642,8 +3761,8 @@ function pick(item, keys) {
 function strings(value) {
   const items = Array.isArray(value) ? value : value === void 0 ? [] : [value];
   return items.flatMap((item) => {
-    const text = str(item) ?? pick(record(item) ?? {}, ["text", "title", "name", "issue", "detail", "message"]);
-    return text === null ? [] : [text];
+    const text2 = str(item) ?? pick(record(item) ?? {}, ["text", "title", "name", "issue", "detail", "message"]);
+    return text2 === null ? [] : [text2];
   });
 }
 var STATUS_WORDS = (() => {
@@ -3725,8 +3844,8 @@ function readEvidence(value) {
     if (line === null && IMAGE_EXTENSION.test(location2.path)) return [{ kind: "image", src: location2.path, label: label5 }];
     return [{ kind: "file", path: location2.path, line, endLine: end !== null && line !== null && end >= line ? end : null, label: label5 }];
   }
-  const text = pick(item, ["text", "output", "excerpt", "value", "summary"]);
-  return text === null ? [] : [{ kind: "text", text, label: label5 }];
+  const text2 = pick(item, ["text", "output", "excerpt", "value", "summary"]);
+  return text2 === null ? [] : [{ kind: "text", text: text2, label: label5 }];
 }
 var NAME_KEYS = ["name", "criterion", "title", "requirement", "check", "label", "item"];
 var STATUS_KEYS = ["status", "state", "result", "outcome"];
@@ -3866,7 +3985,7 @@ function findSource(value) {
   const statedVerdict = pick(object2, ["verdict", "decision"]);
   const limitations = strings(object2.limitations ?? object2.caveats);
   const wrapper = { ...base, columns: object2.columns, title, ownerComplete, statedVerdict, limitations };
-  const blockers = strings(object2.blockers).map((text) => ({ name: text, status: "blocked" }));
+  const blockers = strings(object2.blockers).map((text2) => ({ name: text2, status: "blocked" }));
   for (const key of LIST_KEYS) {
     const items = object2[key];
     if (Array.isArray(items)) return { ...wrapper, items: [...items, ...blockers] };
@@ -4032,9 +4151,9 @@ function emptyCounts() {
   return { passed: 0, failed: 0, blocked: 0, untested: 0, claimed: 0, skipped: 0 };
 }
 function needsPlaces(item, limit = Number.POSITIVE_INFINITY) {
-  const names = (list2) => {
-    const shown = list2.length > limit + 1 ? list2.slice(0, limit) : list2;
-    const more = list2.length - shown.length;
+  const names = (list3) => {
+    const shown = list3.length > limit + 1 ? list3.slice(0, limit) : list3;
+    const more = list3.length - shown.length;
     const all = more > 0 ? [...shown, `${more} more`] : shown;
     return all.length <= 1 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}`;
   };
@@ -4190,11 +4309,11 @@ function readMeta(entry) {
   const out = [];
   const seen = /* @__PURE__ */ new Set();
   const add = (key, value) => {
-    const text = scalarText(value);
+    const text2 = scalarText(value);
     const id = metaKey(key);
-    if (text === null || id === "" || seen.has(id)) return;
+    if (text2 === null || id === "" || seen.has(id)) return;
     seen.add(id);
-    out.push([key.trim(), text]);
+    out.push([key.trim(), text2]);
   };
   if (entry.meta !== void 0 && isPlainObject(entry.meta)) for (const [key, value] of Object.entries(entry.meta)) add(key, value);
   for (const [key, value] of Object.entries(entry)) if (!Object.hasOwn(ENTRY_KEYS, key)) add(key, value);
@@ -4427,24 +4546,24 @@ function first(fields2, keys, read) {
 }
 function speakerName(value) {
   if (value === null) return null;
-  const text = String(value).trim();
-  if (text === "") return null;
-  return /^\d+$/.test(text) || /^[A-Z]$/.test(text) ? `Speaker ${text}` : text;
+  const text2 = String(value).trim();
+  if (text2 === "") return null;
+  return /^\d+$/.test(text2) || /^[A-Z]$/.test(text2) ? `Speaker ${text2}` : text2;
 }
 function rawWord(item, inherited) {
   if (typeof item === "string") {
-    const text2 = item.trim();
-    return text2 === "" ? null : { text: text2, start: null, end: null, speaker: inherited, confidence: null };
+    const text3 = item.trim();
+    return text3 === "" ? null : { text: text3, start: null, end: null, speaker: inherited, confidence: null };
   }
   const fields2 = objectFields(item);
   if (fields2 === null) return null;
-  const text = first(fields2, TEXT_KEYS, str2)?.trim() ?? "";
-  if (text === "") return null;
+  const text2 = first(fields2, TEXT_KEYS, str2)?.trim() ?? "";
+  if (text2 === "") return null;
   const start = num(fields2.start) ?? num(fields2.start_time) ?? num(fields2.from);
   const end = num(fields2.end) ?? num(fields2.end_time) ?? num(fields2.to);
   const confidence = first(fields2, CONFIDENCE_KEYS, num);
   return {
-    text,
+    text: text2,
     start,
     end,
     speaker: speakerName(first(fields2, SPEAKER_KEYS, str2)) ?? inherited,
@@ -4476,8 +4595,8 @@ function timedWords(raws, unit) {
   });
   return { words, untimed };
 }
-function segmentWords(text, start, end, speaker) {
-  const pieces2 = text.split(/\s+/).filter((piece) => piece !== "");
+function segmentWords(text2, start, end, speaker) {
+  const pieces2 = text2.split(/\s+/).filter((piece) => piece !== "");
   if (start === null || end === null || !(end >= start) || start < 0) {
     return pieces2.map((piece) => ({ text: piece, start: null, end: null, timing: "none", window: null, speaker, confidence: null }));
   }
@@ -4497,13 +4616,13 @@ function bestTiming(words) {
   return "none";
 }
 var CUE_TIME = /^\s*((?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3})\s*-->\s*((?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3})/;
-function cueSeconds(text) {
-  const parts = text.replace(",", ".").split(":").map(Number);
+function cueSeconds(text2) {
+  const parts = text2.replace(",", ".").split(":").map(Number);
   return parts.reduce((sum2, part) => sum2 * 60 + part, 0);
 }
-function subtitleWords(text) {
+function subtitleWords(text2) {
   const words = [];
-  const lines = text.split(/\r?\n/);
+  const lines = text2.split(/\r?\n/);
   for (let index = 0; index < lines.length; index++) {
     const match = CUE_TIME.exec(lines[index]);
     if (match === null) continue;
@@ -4522,9 +4641,9 @@ function details(...parts) {
   const kept = parts.filter((part) => typeof part === "string" && part.trim() !== "");
   return kept.length === 0 ? null : kept.join(" \xB7 ");
 }
-function whisperCpp(fields2, list2) {
+function whisperCpp(fields2, list3) {
   const words = [];
-  for (const entry of list2) {
+  for (const entry of list3) {
     const segment = objectFields(entry);
     if (segment === null) continue;
     const offsets = objectFields(segment.offsets);
@@ -4534,16 +4653,16 @@ function whisperCpp(fields2, list2) {
     const built = [];
     for (const token of tokens) {
       const item = objectFields(token);
-      const text2 = item === null ? null : str2(item.text);
-      if (item === null || text2 === null || /^\[_[A-Z]+_?.*\]$/.test(text2.trim()) || text2.trim() === "") continue;
+      const text3 = item === null ? null : str2(item.text);
+      if (item === null || text3 === null || /^\[_[A-Z]+_?.*\]$/.test(text3.trim()) || text3.trim() === "") continue;
       const tokenOffsets = objectFields(item.offsets);
       const start = tokenOffsets === null ? null : num(tokenOffsets.from);
       const end = tokenOffsets === null ? null : num(tokenOffsets.to);
       const p = num(item.p);
       const current = built[built.length - 1];
-      if (current === void 0 || /^\s/.test(text2)) built.push({ text: text2.trim(), start, end, p: p === null ? [] : [p] });
+      if (current === void 0 || /^\s/.test(text3)) built.push({ text: text3.trim(), start, end, p: p === null ? [] : [p] });
       else {
-        current.text += text2;
+        current.text += text3;
         current.end = end ?? current.end;
         if (p !== null) current.p.push(p);
       }
@@ -4563,9 +4682,9 @@ function whisperCpp(fields2, list2) {
       }
       continue;
     }
-    const text = str2(segment.text) ?? "";
+    const text2 = str2(segment.text) ?? "";
     const speaker = speakerName(str2(segment.speaker));
-    words.push(...segmentWords(text, from === null ? null : from / 1e3, to === null ? null : to / 1e3, speaker));
+    words.push(...segmentWords(text2, from === null ? null : from / 1e3, to === null ? null : to / 1e3, speaker));
   }
   const params = objectFields(fields2.params);
   const model = params === null ? null : str2(params.model);
@@ -4573,11 +4692,11 @@ function whisperCpp(fields2, list2) {
   const name2 = model === null ? "whisper.cpp" : `whisper.cpp ${model.replace(/^.*[\\/]/, "").replace(/^ggml-/, "").replace(/\.bin$/, "")}`;
   return { words, source: "whisper.cpp", detail: details(result === null ? null : str2(result.language)), name: name2, untimed: 0 };
 }
-function whisperSegments(fields2, list2, unit) {
+function whisperSegments(fields2, list3, unit) {
   const raws = [];
   const segmentOnly = [];
   let timedByWords = false;
-  for (const entry of list2) {
+  for (const entry of list3) {
     const segment = objectFields(entry);
     if (segment === null) continue;
     const speaker = speakerName(first(segment, SPEAKER_KEYS, str2));
@@ -4612,8 +4731,8 @@ function scaleWord(word, scale) {
     window: word.window === null ? null : { start: word.window.start * scale, end: word.window.end * scale }
   };
 }
-function wordList(list2, unit) {
-  const rows = list2.map((item) => objectFields(item));
+function wordList(list3, unit) {
+  const rows = list3.map((item) => objectFields(item));
   const multiWord = rows.some((row) => row !== null && typeof row.text === "string" && /\S\s+\S/.test(row.text.trim()) && row.word === void 0);
   if (multiWord) {
     const times = rows.flatMap((row) => row === null ? [] : [num(row.start), num(row.end)]).filter((time3) => time3 !== null);
@@ -4626,13 +4745,13 @@ function wordList(list2, unit) {
     });
     return { words: words2, source: "rows", detail: null, name: null, untimed: 0 };
   }
-  const raws = list2.map((item) => rawWord(item, null)).filter((raw) => raw !== null);
+  const raws = list3.map((item) => rawWord(item, null)).filter((raw) => raw !== null);
   const { words, untimed } = timedWords(raws, unit);
   return { words, source: "words", detail: null, name: null, untimed };
 }
-function textContent(text) {
-  if (text.split(/\r?\n/, 40).some((line) => CUE_TIME.test(line))) return { words: subtitleWords(text), source: "subtitles", detail: null, name: null, untimed: 0 };
-  const words = text.replace(/^WEBVTT.*$/m, "").split(/\s+/).filter((piece) => piece !== "").map((piece) => ({ text: piece, start: null, end: null, timing: "none", window: null, speaker: null, confidence: null }));
+function textContent(text2) {
+  if (text2.split(/\r?\n/, 40).some((line) => CUE_TIME.test(line))) return { words: subtitleWords(text2), source: "subtitles", detail: null, name: null, untimed: 0 };
+  const words = text2.replace(/^WEBVTT.*$/m, "").split(/\s+/).filter((piece) => piece !== "").map((piece) => ({ text: piece, start: null, end: null, timing: "none", window: null, speaker: null, confidence: null }));
   return { words, source: "text", detail: null, name: null, untimed: 0 };
 }
 function content(value, unit) {
@@ -4745,21 +4864,21 @@ function numberKind(word) {
   if (Object.hasOwn(SCALES, word)) return "scale";
   return null;
 }
-function pieces(text) {
-  return text.normalize("NFKC").toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'").replace(/(\d),(?=\d{3}\b)/g, "$1").replace(/(\d):(?=\d{2}\b)/g, "$1").replace(/(\d)\s*%/g, "$1 percent").replace(/&/g, " and ").replace(/'/g, "").replace(/(\d)\.(?=\d)/g, "$1\0").replace(/[^\p{L}\p{N}\p{M}\u0000]+/gu, " ").replace(/\u0000/g, ".").split(" ").filter((piece) => piece !== "");
+function pieces(text2) {
+  return text2.normalize("NFKC").toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'").replace(/(\d),(?=\d{3}\b)/g, "$1").replace(/(\d):(?=\d{2}\b)/g, "$1").replace(/(\d)\s*%/g, "$1 percent").replace(/&/g, " and ").replace(/'/g, "").replace(/(\d)\.(?=\d)/g, "$1\0").replace(/[^\p{L}\p{N}\p{M}\u0000]+/gu, " ").replace(/\u0000/g, ".").split(" ").filter((piece) => piece !== "");
 }
-function spokenNumber(list2, at2) {
-  const group = numberGroup(list2, at2);
+function spokenNumber(list3, at2) {
+  const group = numberGroup(list3, at2);
   if (group === null) return null;
-  if (!group.ordinal && !group.scaled && group.value > 0 && group.value < 100 && group.next < list2.length) {
-    const word = list2[group.next].text;
-    if (word === "oh" && group.next + 1 < list2.length && Object.hasOwn(UNITS, list2[group.next + 1].text)) {
-      const unit = UNITS[list2[group.next + 1].text];
+  if (!group.ordinal && !group.scaled && group.value > 0 && group.value < 100 && group.next < list3.length) {
+    const word = list3[group.next].text;
+    if (word === "oh" && group.next + 1 < list3.length && Object.hasOwn(UNITS, list3[group.next + 1].text)) {
+      const unit = UNITS[list3[group.next + 1].text];
       return { key: `${group.value}0${unit}`, next: group.next + 2 };
     }
     const kind = numberKind(word) ?? numberKind(cardinalOf(word) ?? "");
     if (kind === "teen" || kind === "ten") {
-      const second = numberGroup(list2, group.next);
+      const second = numberGroup(list3, group.next);
       if (second !== null && !second.scaled && second.value >= 10 && second.value < 100) {
         return { key: `${group.value}${second.value}${second.ordinal ? "th" : ""}`, next: second.next };
       }
@@ -4767,7 +4886,7 @@ function spokenNumber(list2, at2) {
   }
   return { key: `${group.value}${group.ordinal ? "th" : ""}`, next: group.next };
 }
-function numberGroup(list2, at2) {
+function numberGroup(list3, at2) {
   let total2 = 0;
   let current = 0;
   let last = null;
@@ -4775,10 +4894,10 @@ function numberGroup(list2, at2) {
   let index = at2;
   let ordinal = false;
   let scaled = false;
-  while (index < list2.length) {
-    let word = list2[index].text;
-    if (word === "and" && (last === "hundred" || last === "scale") && index + 1 < list2.length) {
-      const after = numberKind(list2[index + 1].text) ?? numberKind(cardinalOf(list2[index + 1].text) ?? "");
+  while (index < list3.length) {
+    let word = list3[index].text;
+    if (word === "and" && (last === "hundred" || last === "scale") && index + 1 < list3.length) {
+      const after = numberKind(list3[index + 1].text) ?? numberKind(cardinalOf(list3[index + 1].text) ?? "");
       if (after === "unit" || after === "teen" || after === "ten") {
         index++;
         continue;
@@ -4835,22 +4954,22 @@ function numberGroup(list2, at2) {
   if (last === null) return null;
   return { value: total2 + current, next: index, ordinal, scaled };
 }
-function digitKey(text) {
-  const ordinal = /^(\d+)(st|nd|rd|th)$/.exec(text);
-  return ordinal === null ? text : `${Number(ordinal[1])}th`;
+function digitKey(text2) {
+  const ordinal = /^(\d+)(st|nd|rd|th)$/.exec(text2);
+  return ordinal === null ? text2 : `${Number(ordinal[1])}th`;
 }
 function tokenize2(words) {
-  const list2 = [];
+  const list3 = [];
   words.forEach((word, index2) => {
-    for (const text of pieces(word.text)) list2.push({ text, word: index2 });
+    for (const text2 of pieces(word.text)) list3.push({ text: text2, word: index2 });
   });
   const tokens = [];
   let index = 0;
-  while (index < list2.length) {
-    const piece = list2[index];
-    const spoken = spokenNumber(list2, index);
+  while (index < list3.length) {
+    const piece = list3[index];
+    const spoken = spokenNumber(list3, index);
     if (spoken !== null) {
-      tokens.push({ key: spoken.key, from: piece.word, to: list2[spoken.next - 1].word });
+      tokens.push({ key: spoken.key, from: piece.word, to: list3[spoken.next - 1].word });
       index = spoken.next;
       continue;
     }
@@ -5254,13 +5373,13 @@ function readContext(value) {
   if (fields2 === null) return null;
   const context = {};
   for (const [key, item] of Object.entries(fields2)) {
-    const text = typeof item === "boolean" ? item ? "yes" : "no" : label2(item);
-    if (key.trim() !== "" && text !== "") context[key.trim()] = text;
+    const text2 = typeof item === "boolean" ? item ? "yes" : "no" : label2(item);
+    if (key.trim() !== "" && text2 !== "") context[key.trim()] = text2;
   }
   return Object.keys(context).length === 0 ? null : context;
 }
 function sameCondition(a, b) {
-  const normal = (text) => text.trim().toLowerCase().replace(/\s+/g, " ");
+  const normal = (text2) => text2.trim().toLowerCase().replace(/\s+/g, " ");
   return normal(a) === normal(b);
 }
 function mergeContexts(...contexts) {
@@ -5315,7 +5434,7 @@ function readSide(value) {
   };
 }
 function labels(value) {
-  if (Array.isArray(value)) return value.map(label2).filter((text) => text !== "");
+  if (Array.isArray(value)) return value.map(label2).filter((text2) => text2 !== "");
   const one = label2(value);
   return one === "" ? [] : one.split(/\s*,\s*/);
 }
@@ -5835,11 +5954,11 @@ function duLine(line) {
   const factor = DU_SUFFIX[(match[2] ?? "").toLowerCase()];
   return { bytes: amount * factor, path: match[3] };
 }
-function readDu(text) {
+function readDu(text2) {
   const root = draft("");
   let ignored = 0;
   let lines = 0;
-  for (const raw of text.split(/\r?\n/)) {
+  for (const raw of text2.split(/\r?\n/)) {
     if (raw.trim() === "") continue;
     const parsed = duLine(raw);
     const parts = parsed === null ? [] : pathSegments(parsed.path);
@@ -5872,15 +5991,15 @@ function readTreemap(value, unit) {
     source = "esbuild";
     defaultUnit = "B";
   } else if (fields2 !== null && Array.isArray(fields2.children)) {
-    const list2 = readList([value]);
-    result = list2;
+    const list3 = readList([value]);
+    result = list3;
     source = "tree";
-    if (list2.bytes) defaultUnit = "B";
+    if (list3.bytes) defaultUnit = "B";
   } else if (Array.isArray(value)) {
-    const list2 = readList(value);
-    result = list2;
-    source = list2.nested ? "tree" : "list";
-    if (list2.bytes) defaultUnit = "B";
+    const list3 = readList(value);
+    result = list3;
+    source = list3.nested ? "tree" : "list";
+    if (list3.bytes) defaultUnit = "B";
   }
   if (result === null) return { ok: false, error: USAGE2 };
   const root = trimRoot(freeze(result.root, ""));
@@ -6162,9 +6281,9 @@ function readTrace(events) {
   const open3 = /* @__PURE__ */ new Map();
   let ignored = 0;
   const push = (key, item) => {
-    const list2 = tracks.get(key);
-    if (list2 === void 0) tracks.set(key, [item]);
-    else list2.push(item);
+    const list3 = tracks.get(key);
+    if (list3 === void 0) tracks.set(key, [item]);
+    else list3.push(item);
   };
   const detailOf = (fields2) => {
     const args = objectFields(fields2.args);
@@ -6177,8 +6296,8 @@ function readTrace(events) {
       if (fn !== "") parts.push(fn);
       if (url2 !== "") parts.push(url2);
     }
-    const text = parts.filter((part) => part !== "").join(" \xB7 ");
-    return text === "" ? null : text;
+    const text2 = parts.filter((part) => part !== "").join(" \xB7 ");
+    return text2 === "" ? null : text2;
   };
   for (const event of events) {
     const fields2 = objectFields(event);
@@ -6217,20 +6336,20 @@ function readTrace(events) {
   const ordered = [...tracks.entries()].sort((a, b) => main(a[0]) - main(b[0]) || b[1].length - a[1].length);
   const drafts = [];
   const seen = /* @__PURE__ */ new Map();
-  for (const [key, list2] of ordered) {
-    list2.sort((a, b) => a.start - b.start || b.end - a.end);
+  for (const [key, list3] of ordered) {
+    list3.sort((a, b) => a.start - b.start || b.end - a.end);
     let trackIndex = null;
     if (ordered.length > 1) {
       trackIndex = drafts.length;
-      const start = Math.min(...list2.map((item) => item.start));
-      const end = Math.max(...list2.map((item) => item.end));
+      const start = Math.min(...list3.map((item) => item.start));
+      const end = Math.max(...list3.map((item) => item.end));
       const base = threadNames.get(key) || `Thread ${key}`;
       const nth = (seen.get(base) ?? 0) + 1;
       seen.set(base, nth);
-      drafts.push(draft2(nth === 1 ? base : `${base} #${nth}`, start, end, { track: true, detail: `${list2.length} ${list2.length === 1 ? "event" : "events"}` }));
+      drafts.push(draft2(nth === 1 ? base : `${base} #${nth}`, start, end, { track: true, detail: `${list3.length} ${list3.length === 1 ? "event" : "events"}` }));
     }
     const stack = [];
-    for (const item of list2) {
+    for (const item of list3) {
       while (stack.length > 0 && drafts[stack[stack.length - 1]].end <= item.start) stack.pop();
       while (stack.length > 0 && item.end > drafts[stack[stack.length - 1]].end + 1e-9) stack.pop();
       item.parent = stack.length > 0 ? stack[stack.length - 1] : trackIndex;
@@ -6289,8 +6408,8 @@ function count(value) {
 function listOf(value) {
   return Array.isArray(value) ? value : [];
 }
-function plainLines(text) {
-  return text.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").split(/\r?\n/);
+function plainLines(text2) {
+  return text2.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").split(/\r?\n/);
 }
 function reportPath(raw) {
   let path4 = raw.trim();
@@ -6387,10 +6506,10 @@ function fromIstanbul(object2) {
   }
   return { format: "istanbul", unit: "lines", total: istanbulMetrics(fieldsOf(object2.total)), files };
 }
-function isLcov(text) {
-  return /^SF:/m.test(text) && /^end_of_record/m.test(text);
+function isLcov(text2) {
+  return /^SF:/m.test(text2) && /^end_of_record/m.test(text2);
 }
-function fromLcov(text) {
+function fromLcov(text2) {
   const files = [];
   let path4 = null;
   let hits = /* @__PURE__ */ new Map();
@@ -6398,7 +6517,7 @@ function fromLcov(text) {
   let functionHits = /* @__PURE__ */ new Map();
   let branches = { total: 0, covered: 0 };
   const ratio = (covered, total2) => total2 === null ? null : { covered: Math.min(covered ?? 0, total2), total: total2 };
-  for (const raw of plainLines(text)) {
+  for (const raw of plainLines(text2)) {
     const line = raw.trim();
     const colon = line.indexOf(":");
     const tag = colon === -1 ? line : line.slice(0, colon);
@@ -6510,12 +6629,12 @@ function fromCoveragePy(object2) {
   return { format: "coverage.py", unit: "lines", total: given === null ? totals(files) : pyMetrics(given), files };
 }
 var GO_BLOCK = /^(.+):(\d+)\.(\d+),(\d+)\.(\d+) (\d+) (\d+)$/;
-function isGoProfile(text) {
-  return /^mode: (?:set|count|atomic)\s*$/m.test(text);
+function isGoProfile(text2) {
+  return /^mode: (?:set|count|atomic)\s*$/m.test(text2);
 }
-function fromGo(text) {
+function fromGo(text2) {
   const blocks2 = /* @__PURE__ */ new Map();
-  for (const raw of plainLines(text)) {
+  for (const raw of plainLines(text2)) {
     const match = GO_BLOCK.exec(raw.trim());
     if (match === null) continue;
     const [, file2, startLine, startColumn, endLine, endColumn, statements, hits] = match;
@@ -6703,8 +6822,8 @@ function finding(fields2) {
     ...fields2
   };
 }
-function looksLikePatch(text) {
-  return /^@@ -\d/m.test(text) || /^--- /m.test(text) && /^\+\+\+ /m.test(text) || /^diff --git /m.test(text);
+function looksLikePatch(text2) {
+  return /^@@ -\d/m.test(text2) || /^--- /m.test(text2) && /^\+\+\+ /m.test(text2) || /^diff --git /m.test(text2);
 }
 function splitLocation(raw) {
   const match = /^(.+?)(?::(\d+)(?::(\d+))?|\((\d+),(\d+)\))$/.exec(raw.trim());
@@ -6806,9 +6925,9 @@ function eslintEdit(fix) {
   const range = listOf(fix?.range);
   const start = count(range[0]);
   const end = count(range[1]);
-  const text = fix?.text;
-  if (start === null || end === null || end < start || typeof text !== "string") return null;
-  return { start: { offset: start }, end: { offset: end }, text };
+  const text2 = fix?.text;
+  if (start === null || end === null || end < start || typeof text2 !== "string") return null;
+  return { start: { offset: start }, end: { offset: end }, text: text2 };
 }
 function fromEslint(results, docs) {
   const findings = [];
@@ -6859,12 +6978,12 @@ function patchFix(source, path4, edits) {
 }
 function sarifText(message, rule) {
   if (message === null) return null;
-  let text = str3(message.text) ?? str3(message.markdown);
+  let text2 = str3(message.text) ?? str3(message.markdown);
   const id = str3(message.id);
-  if (text === null && id !== null) text = str3(fieldsOf(fieldsOf(rule?.messageStrings)?.[id])?.text);
-  if (text === null) return null;
+  if (text2 === null && id !== null) text2 = str3(fieldsOf(fieldsOf(rule?.messageStrings)?.[id])?.text);
+  if (text2 === null) return null;
   const args = listOf(message.arguments);
-  return text.replace(/\{(\d+)\}/g, (whole, index) => str3(args[Number(index)]) ?? whole).replace(/\[([^\]]+)\]\(\d+\)/g, "$1");
+  return text2.replace(/\{(\d+)\}/g, (whole, index) => str3(args[Number(index)]) ?? whole).replace(/\[([^\]]+)\]\(\d+\)/g, "$1");
 }
 function sarifUri(location2, run) {
   if (location2 === null) return null;
@@ -6881,11 +7000,11 @@ function sarifUri(location2, run) {
   }
   return reportPath(uri.startsWith("file://") ? uri : safeDecode(uri));
 }
-function safeDecode(text) {
+function safeDecode(text2) {
   try {
-    return decodeURIComponent(text);
+    return decodeURIComponent(text2);
   } catch {
-    return text;
+    return text2;
   }
 }
 function sarifRange(region) {
@@ -6943,9 +7062,9 @@ function fromSarif(log) {
       const ruleId = str3(result.ruleId) ?? str3(fieldsOf(result.rule)?.id);
       const ruleIndex = count(result.ruleIndex) ?? count(fieldsOf(result.rule)?.index);
       const rule = (ruleId === null ? null : byId.get(ruleId)) ?? (ruleIndex === null ? null : rules[ruleIndex]) ?? null;
-      const text = sarifText(fieldsOf(result.message), rule);
+      const text2 = sarifText(fieldsOf(result.message), rule);
       const shortDescription = str3(fieldsOf(rule?.shortDescription)?.text);
-      const fullTitle = text ?? shortDescription ?? ruleId;
+      const fullTitle = text2 ?? shortDescription ?? ruleId;
       if (fullTitle === null) continue;
       const [titleLine, ...rest] = fullTitle.trim().split("\n");
       const scoreText = str3(fieldsOf(result.properties)?.["security-severity"]) ?? str3(fieldsOf(rule?.properties)?.["security-severity"]);
@@ -6986,11 +7105,11 @@ function fromSarif(log) {
 var TSC_LOCATED = /^(.+?)(?:\((\d+),(\d+)\): | ?:(\d+):(\d+) - )(error|warning|message) (TS\d+): ?(.*)$/;
 var TSC_GLOBAL = /^(error|warning|message) (TS\d+): ?(.*)$/;
 var TSC_NOISE = /^\s*\d+\s{2,}|^\s*~+\s*$|^Found \d+ errors?\b|^\s*$/;
-function isTscText(text) {
-  if (text.trim() === "") return true;
-  return plainLines(text).some((line) => TSC_LOCATED.test(line) || TSC_GLOBAL.test(line));
+function isTscText(text2) {
+  if (text2.trim() === "") return true;
+  return plainLines(text2).some((line) => TSC_LOCATED.test(line) || TSC_GLOBAL.test(line));
 }
-function fromTsc(text) {
+function fromTsc(text2) {
   const findings = [];
   let current = null;
   const flush = () => {
@@ -6999,7 +7118,7 @@ function fromTsc(text) {
     findings.push(detail === "" ? current.finding : { ...current.finding, detail, detailIsText: true });
     current = null;
   };
-  for (const line of plainLines(text)) {
+  for (const line of plainLines(text2)) {
     const located = TSC_LOCATED.exec(line);
     const global = located === null ? TSC_GLOBAL.exec(line) : null;
     if (located !== null) {
@@ -7190,8 +7309,8 @@ function textList(value) {
   const items = typeof value === "string" ? [value] : listOf(value);
   return items.flatMap((item) => {
     const fields2 = fieldsOf(item);
-    const text = fields2 === null ? str3(item) : str3(fields2.path) ?? str3(fields2.file) ?? str3(fields2.url) ?? str3(fields2.text) ?? str3(fields2.description) ?? str3(fields2.name);
-    return text === null ? [] : [text.trim()];
+    const text2 = fields2 === null ? str3(item) : str3(fields2.path) ?? str3(fields2.file) ?? str3(fields2.url) ?? str3(fields2.text) ?? str3(fields2.description) ?? str3(fields2.name);
+    return text2 === null ? [] : [text2.trim()];
   });
 }
 function reviewOf(object2) {
@@ -7245,9 +7364,9 @@ function verdictHeadline(report) {
   const counts = countSeverities(open3);
   const awaiting = report.findings.filter((item) => item.status === "fixed").length;
   const openText = open3.length === 0 ? "nothing open" : `${SEVERITIES.filter((severity) => counts[severity] > 0).map((severity) => severityCount(severity, report.scale, counts[severity])).join(", ")} open`;
-  const text = `${label5}: ${openText}${awaiting === 0 ? "" : ` \xB7 ${awaiting} awaiting confirmation`}`;
+  const text2 = `${label5}: ${openText}${awaiting === 0 ? "" : ` \xB7 ${awaiting} awaiting confirmation`}`;
   const tone2 = counts.critical + counts.high > 0 ? "bad" : open3.length + awaiting > 0 ? "warn" : "good";
-  return { text, tone: tone2 };
+  return { text: text2, tone: tone2 };
 }
 function statusSentence(item) {
   const revision = item.revision === null ? "" : ` in ${item.revision}`;
@@ -7362,8 +7481,8 @@ function editsPatch(source, path4, edits) {
 }
 
 // shared/core/dependencies.ts
-function parseVersion(text) {
-  const match = /^\s*[v=]?(\d+(?:\.\d+)*)(?:[-.]?([0-9a-z][0-9a-z.-]*))?(?:\+[0-9a-z.-]+)?\s*$/i.exec(text);
+function parseVersion(text2) {
+  const match = /^\s*[v=]?(\d+(?:\.\d+)*)(?:[-.]?([0-9a-z][0-9a-z.-]*))?(?:\+[0-9a-z.-]+)?\s*$/i.exec(text2);
   if (match === null) return null;
   const rest = (match[2] ?? "").toLowerCase();
   return { release: match[1].split(".").map(Number), pre: /^post\d*/.test(rest) ? "" : rest, post: /^post\d*/.test(rest) };
@@ -7405,18 +7524,18 @@ function versionBump(from, to) {
   return x.pre !== y.pre || x.post !== y.post ? "prerelease" : null;
 }
 function splitChange(from, to) {
-  const text = to.trim();
+  const text2 = to.trim();
   const fields2 = (version2) => version2.match(/[0-9]+|[a-z]+|[^0-9a-z]+/gi) ?? [];
   const x = fields2(from.trim());
-  const y = fields2(text);
+  const y = fields2(text2);
   let same = 0;
   let length = 0;
   for (let index = 0; index < y.length; index++) {
-    if (x[index] !== y[index]) return [text.slice(0, same), text.slice(same)];
+    if (x[index] !== y[index]) return [text2.slice(0, same), text2.slice(same)];
     length += y[index].length;
     if (!/[0-9a-z]/i.test(y[index])) same = length;
   }
-  return [text, ""];
+  return [text2, ""];
 }
 var SEVERITIES2 = ["critical", "high", "moderate", "low", "info"];
 var SHAPE_HINT3 = "Dependencies needs npm outdated --json, pnpm outdated --format json, npm audit --json, pip list --outdated --format=json, or [{name, current, latest}]";
@@ -7562,9 +7681,9 @@ function fromAdvisories(report) {
     if (patched !== null) entry.patched.add(patched);
     for (const finding2 of Array.isArray(fields2.findings) ? fields2.findings : []) {
       for (const path4 of Array.isArray(fieldsOf2(finding2)?.paths) ? fieldsOf2(finding2).paths : []) {
-        const text = str4(path4);
-        if (text === null) continue;
-        const hops = text.split(">").filter((hop2) => hop2 !== "" && hop2 !== ".");
+        const text2 = str4(path4);
+        if (text2 === null) continue;
+        const hops = text2.split(">").filter((hop2) => hop2 !== "" && hop2 !== ".");
         if (hops.length <= 1) entry.direct = true;
         else entry.paths.add(hops.slice(0, -1).join(" \u203A "));
       }
@@ -7589,8 +7708,8 @@ function fromAdvisories(report) {
   return { vulnerable, severities: severityTotals(fieldsOf2(metadata2?.vulnerabilities)), scanned: scannedCount(metadata2) };
 }
 function webLink(value) {
-  const text = str4(value);
-  return text !== null && /^https?:\/\/\S+$/i.test(text) ? text : null;
+  const text2 = str4(value);
+  return text2 !== null && /^https?:\/\/\S+$/i.test(text2) ? text2 : null;
 }
 function severityTotals(fields2) {
   if (fields2 === null) return null;
@@ -7634,8 +7753,8 @@ function fromList2(values) {
 }
 function readOutdated(part) {
   if (Array.isArray(part)) {
-    const list2 = fromList2(part);
-    return list2.outdated.length === 0 && part.length > 0 ? "Dependencies items need a name" : list2;
+    const list3 = fromList2(part);
+    return list3.outdated.length === 0 && part.length > 0 ? "Dependencies items need a name" : list3;
   }
   const object2 = fieldsOf2(part);
   return object2 === null ? SHAPE_HINT3 : fromOutdatedObject(object2);
@@ -7702,8 +7821,8 @@ function groupOutdated(packages) {
   const groups = new Map(GROUP_ORDER.map((key) => [key, []]));
   for (const item of packages) groups.get(item.current === null ? "missing" : item.bump ?? "other").push(item);
   return GROUP_ORDER.flatMap((key) => {
-    const list2 = groups.get(key);
-    return list2.length === 0 ? [] : [{ key, packages: [...list2].sort((a, b) => a.name.localeCompare(b.name)) }];
+    const list3 = groups.get(key);
+    return list3.length === 0 ? [] : [{ key, packages: [...list3].sort((a, b) => a.name.localeCompare(b.name)) }];
   });
 }
 
@@ -7721,13 +7840,13 @@ function str5(value) {
   return null;
 }
 function webUrl(value) {
-  const text = str5(value);
-  return text !== null && /^https?:\/\/\S+$/i.test(text) ? text : null;
+  const text2 = str5(value);
+  return text2 !== null && /^https?:\/\/\S+$/i.test(text2) ? text2 : null;
 }
 function timestamp(value) {
-  const text = str5(value);
-  if (text === null) return null;
-  const ms = Date.parse(text);
+  const text2 = str5(value);
+  if (text2 === null) return null;
+  const ms = Date.parse(text2);
   return Number.isFinite(ms) && ms > 0 ? ms : null;
 }
 var STATUS_WORDS3 = {
@@ -7819,24 +7938,24 @@ function matrixPrefix(names) {
 function parseDuration(value) {
   if (typeof value === "number") return Number.isFinite(value) && value >= 0 ? value * 1e3 : null;
   if (typeof value !== "string") return null;
-  const text = value.trim().toLowerCase();
-  if (text === "") return null;
-  const clock2 = /^(?:(\d+):)?(\d{1,2}):(\d{2})(?:\.(\d+))?$/.exec(text);
+  const text2 = value.trim().toLowerCase();
+  if (text2 === "") return null;
+  const clock2 = /^(?:(\d+):)?(\d{1,2}):(\d{2})(?:\.(\d+))?$/.exec(text2);
   if (clock2 !== null) {
     const [, h, m, s] = clock2;
     return ((Number(h ?? 0) * 60 + Number(m)) * 60 + Number(s)) * 1e3;
   }
-  if (/^\d+(\.\d+)?$/.test(text)) return Number(text) * 1e3;
+  if (/^\d+(\.\d+)?$/.test(text2)) return Number(text2) * 1e3;
   const unit = /(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)\b/g;
   let total2 = 0;
   let matched = "";
-  for (const match of text.matchAll(unit)) {
+  for (const match of text2.matchAll(unit)) {
     const amount = Number(match[1]);
     const word = match[2];
     total2 += word.startsWith("ms") || word.startsWith("milli") ? amount : word.startsWith("s") ? amount * 1e3 : word.startsWith("m") ? amount * 6e4 : amount * 36e5;
     matched += match[0];
   }
-  return matched !== "" && matched.replace(/\s/g, "").length === text.replace(/[\s,]/g, "").length ? total2 : null;
+  return matched !== "" && matched.replace(/\s/g, "").length === text2.replace(/[\s,]/g, "").length ? total2 : null;
 }
 function formatElapsed(ms) {
   if (!(ms > 0)) return "0s";
@@ -8627,16 +8746,16 @@ function lastMessage(output2) {
   if (trimmed.length <= MESSAGE_CHARS) return { text: trimmed, truncated: false };
   const cut = trimmed.slice(0, MESSAGE_CHARS);
   const space = Math.max(cut.lastIndexOf(" "), cut.lastIndexOf("\n"));
-  let text = (space > MESSAGE_CHARS * 0.8 ? cut.slice(0, space) : cut).trimEnd();
-  if ((text.match(/^\s*(?:```|~~~)/gm) ?? []).length % 2 === 1) text += "\n```";
-  return { text, truncated: true };
+  let text2 = (space > MESSAGE_CHARS * 0.8 ? cut.slice(0, space) : cut).trimEnd();
+  if ((text2.match(/^\s*(?:```|~~~)/gm) ?? []).length % 2 === 1) text2 += "\n```";
+  return { text: text2, truncated: true };
 }
 function previewText(markdown) {
-  const text = markdown.replace(/^\s*(```|~~~)[^\n]*\n[\s\S]*?(?:^\s*\1\s*$|(?![\s\S]))/gm, " ").replace(/!\[[^\]]*\]\([^)]*\)/g, " ").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/<\/?[a-z][^>]*>/gi, " ").replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+[.)]\s+)/gm, "").replace(/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/gm, " ").replace(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/gm, " ").replace(/\|/g, " ").replace(/(\*\*|__)(.+?)\1/g, "$2").replace(/(^|[^\w*])[*_]([^*_\n]+)[*_](?![\w*])/g, "$1$2").replace(/~~(.+?)~~/g, "$1").replace(/`+([^`]*)`+/g, "$1").replace(/\s+/g, " ").trim();
-  return clip(text, PREVIEW_CHARS);
+  const text2 = markdown.replace(/^\s*(```|~~~)[^\n]*\n[\s\S]*?(?:^\s*\1\s*$|(?![\s\S]))/gm, " ").replace(/!\[[^\]]*\]\([^)]*\)/g, " ").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/<\/?[a-z][^>]*>/gi, " ").replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|\d+[.)]\s+)/gm, "").replace(/^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$/gm, " ").replace(/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/gm, " ").replace(/\|/g, " ").replace(/(\*\*|__)(.+?)\1/g, "$2").replace(/(^|[^\w*])[*_]([^*_\n]+)[*_](?![\w*])/g, "$1$2").replace(/~~(.+?)~~/g, "$1").replace(/`+([^`]*)`+/g, "$1").replace(/\s+/g, " ").trim();
+  return clip(text2, PREVIEW_CHARS);
 }
-function clip(text, max) {
-  return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}\u2026`;
+function clip(text2, max) {
+  return text2.length <= max ? text2 : `${text2.slice(0, max - 1).trimEnd()}\u2026`;
 }
 function workersLabel(count2) {
   return `${count2} running worker${count2 === 1 ? "" : "s"}`;
@@ -8866,10 +8985,10 @@ function formatDuration(ms) {
 }
 var ESCAPE = /(?:\x1b\[|\x9b)([0-?]*)[ -/]*([@-~])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[@-Z\\-_]?/g;
 var BASIC = ["dim", "red", "green", "yellow", "blue", "magenta", "cyan", null];
-function stripAnsi(text) {
-  return text.includes("\x1B") || text.includes("\x9B") ? text.replace(ESCAPE, "") : text;
+function stripAnsi(text2) {
+  return text2.includes("\x1B") || text2.includes("\x9B") ? text2.replace(ESCAPE, "") : text2;
 }
-function ansiSegments(text) {
+function ansiSegments(text2) {
   const segments = [];
   let color = null;
   let bold = false;
@@ -8878,7 +8997,7 @@ function ansiSegments(text) {
   let last = 0;
   const push = (end) => {
     if (end > last) {
-      const piece = text.slice(last, end);
+      const piece = text2.slice(last, end);
       const style = { color: color ?? (dim ? "dim" : null), bold, inverse };
       const previous = segments[segments.length - 1];
       if (previous !== void 0 && previous.color === style.color && previous.bold === bold && previous.inverse === inverse) {
@@ -8888,7 +9007,7 @@ function ansiSegments(text) {
       }
     }
   };
-  for (const match of text.matchAll(ESCAPE)) {
+  for (const match of text2.matchAll(ESCAPE)) {
     push(match.index);
     last = match.index + match[0].length;
     if (match[2] !== "m") continue;
@@ -8918,12 +9037,12 @@ function ansiSegments(text) {
       }
     }
   }
-  push(text.length);
+  push(text2.length);
   return segments;
 }
-function ansiLines(text) {
+function ansiLines(text2) {
   const lines = [[]];
-  for (const segment of ansiSegments(text)) {
+  for (const segment of ansiSegments(text2)) {
     const parts = segment.text.split("\n");
     parts.forEach((part, index) => {
       if (index > 0) lines.push([]);
@@ -8995,11 +9114,11 @@ function workspacePath(path4, root) {
   if (target === "" || target.includes("\\") || target.split("/").some((part) => part === "" || part === "." || part === "..")) return null;
   return target;
 }
-function decodeURIComponentSafe(text) {
+function decodeURIComponentSafe(text2) {
   try {
-    return decodeURIComponent(text);
+    return decodeURIComponent(text2);
   } catch {
-    return text;
+    return text2;
   }
 }
 function commonDirectory(paths) {
@@ -9084,33 +9203,33 @@ var LOGCAT_LEVEL = /^(?:\d+\s+\d+\s+)?([VDIWEFA])[/ ][^\s:]*(?:\s*\(\s*\d+\))?:/
 var KLOG_LEVEL = /^([IWEF])\d{4} \d{2}:\d{2}:\d{2}\.\d+/;
 var ERROR_START = /^(?:Uncaught\s+)?(?:[\w$.]*(?:Error|Exception)(?:\s\[[\w-]+\])?(?::\s|$)|Traceback \(most recent call last\):|panic: |FAIL\b|FAILED\b|npm (?:ERR!|error)\s|\s*[×✗✕✘❌]\s)/;
 var WARN_START = /^(?:npm (?:WARN|warn)\s|\s*⚠\s|(?:\(node:\d+\) )?\[?[\w]*Warning\]?:\s)/;
-function textLevel(text) {
-  const json2 = text.trimStart().startsWith("{") ? JSON_LEVEL.exec(text) : null;
+function textLevel(text2) {
+  const json2 = text2.trimStart().startsWith("{") ? JSON_LEVEL.exec(text2) : null;
   if (json2 !== null) return levelOf(json2[1]);
-  const logfmt = LOGFMT_LEVEL.exec(text);
+  const logfmt = LOGFMT_LEVEL.exec(text2);
   if (logfmt !== null) return levelOf(logfmt[2]);
-  const syslog = /^<(\d{1,3})>/.exec(text);
+  const syslog = /^<(\d{1,3})>/.exec(text2);
   if (syslog !== null) return levelOf(Number(syslog[1]) % 8);
-  const klog = KLOG_LEVEL.exec(text);
+  const klog = KLOG_LEVEL.exec(text2);
   if (klog !== null) return LEVEL_WORDS[klog[1].toLowerCase()];
-  const logcat = LOGCAT_LEVEL.exec(text);
+  const logcat = LOGCAT_LEVEL.exec(text2);
   if (logcat !== null) return LEVEL_WORDS[logcat[1].toLowerCase()];
-  if (ERROR_START.test(text)) return "error";
-  if (WARN_START.test(text)) return "warn";
-  const head = text.slice(0, 64);
+  if (ERROR_START.test(text2)) return "error";
+  if (WARN_START.test(text2)) return "warn";
+  const head = text2.slice(0, 64);
   const bracket = BRACKET_LEVEL.exec(head);
   if (bracket !== null && (bracket[1].length > 1 || /[A-Z]/.test(bracket[1]))) return levelOf(bracket[1]);
   const upper = UPPER_LEVEL.exec(head);
   if (upper !== null) return levelOf(upper[1]);
-  const compiler = COMPILER_LEVEL.exec(text);
+  const compiler = COMPILER_LEVEL.exec(text2);
   if (compiler !== null) return compiler[1] === "warning" ? "warn" : "error";
-  const leading = /^(Error|Fatal|Panic|Warning|Warn|Info|Debug|Trace)\b:?\s/.exec(text);
+  const leading = /^(Error|Fatal|Panic|Warning|Warn|Info|Debug|Trace)\b:?\s/.exec(text2);
   if (leading !== null) return levelOf(leading[1]);
   return null;
 }
 var STAMP = /^\[?(?:\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2}|\sUTC)?|\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2}(?:[.,]\d{1,9})?|[A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2}(?:\.\d+)?|\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}|\d{2}:\d{2}:\d{2}(?:[.,]\d{1,9})?)\]?(?=\s|$)/;
-function stampLength(text) {
-  return STAMP.exec(text)?.[0].length ?? 0;
+function stampLength(text2) {
+  return STAMP.exec(text2)?.[0].length ?? 0;
 }
 var LINKS = new RegExp(
   [
@@ -9123,9 +9242,9 @@ var LINKS = new RegExp(
   ].join("|"),
   "g"
 );
-function findLinks(text) {
+function findLinks(text2) {
   const links = [];
-  for (const match of text.matchAll(LINKS)) {
+  for (const match of text2.matchAll(LINKS)) {
     const group = match[1] !== void 0 ? 1 : match[4] !== void 0 ? 4 : 7;
     const line = Number(match[group + 1]);
     if (!Number.isSafeInteger(line) || line < 1) continue;
@@ -9229,11 +9348,11 @@ function fromRecords(items) {
     const [head, ...wrapped] = body.replace(/\s+$/, "").split("\n");
     const prefix = stamp === "" ? "" : `${stamp} `;
     const tail = fields2.length === 0 ? "" : `${head === "" ? "" : "  "}${fields2.join(" ")}`;
-    const text = `${prefix}${head}${tail}`.replace(CONTROL, "");
+    const text2 = `${prefix}${head}${tail}`.replace(CONTROL, "");
     const quiet = [];
     if (stamp !== "") quiet.push([0, stamp.length]);
-    if (tail !== "") quiet.push([text.length - tail.length, text.length]);
-    lines.push(makeLine(lines.length + 1, text, null, level, false, quiet, stamp.length));
+    if (tail !== "") quiet.push([text2.length - tail.length, text2.length]);
+    lines.push(makeLine(lines.length + 1, text2, null, level, false, quiet, stamp.length));
     for (const extra of [...wrapped, ...continuation]) {
       const plain2 = extra.replace(CONTROL, "");
       lines.push(makeLine(lines.length + 1, plain2, null, level, true, [], 0));
@@ -9249,8 +9368,8 @@ function formatStamp(ms, oneDay) {
   const clock2 = `${pad(date5.getUTCHours())}:${pad(date5.getUTCMinutes())}:${pad(date5.getUTCSeconds())}.${pad(date5.getUTCMilliseconds(), 3)}`;
   return oneDay ? clock2 : `${date5.toISOString().slice(0, 10)} ${clock2}`;
 }
-function makeLine(number4, text, segments, level, continued, quiet, stamp) {
-  return { number: number4, text, segments, level, continued, quiet, stamp, links: findLinks(text) };
+function makeLine(number4, text2, segments, level, continued, quiet, stamp) {
+  return { number: number4, text: text2, segments, level, continued, quiet, stamp, links: findLinks(text2) };
 }
 function lastDraw(line) {
   const trimmed = line.endsWith("\r") ? line.slice(0, -1) : line;
@@ -9293,14 +9412,14 @@ function fromText(input2) {
     }
   }
   const stamps = texts.map(stampLength);
-  const own2 = texts.map((text, index) => text.trim() === "" ? null : textLevel(text.slice(stamps[index]).trimStart()));
-  const filled = texts.filter((text) => text.trim() !== "").length;
+  const own2 = texts.map((text2, index) => text2.trim() === "" ? null : textLevel(text2.slice(stamps[index]).trimStart()));
+  const filled = texts.filter((text2) => text2.trim() !== "").length;
   const timestamped = filled > 0 && stamps.filter((stamp) => stamp > 0).length >= filled * 0.5;
   const leveled = !timestamped && filled > 0 && own2.filter((level) => level !== null).length >= filled * 0.5;
   const counts = emptyCounts2();
   const lines = [];
   let entryLevel = null;
-  texts.forEach((text, index) => {
+  texts.forEach((text2, index) => {
     const stamp = stamps[index];
     const continued = lines.length > 0 && (timestamped ? stamp === 0 : leveled && own2[index] === null);
     let level;
@@ -9310,7 +9429,7 @@ function fromText(input2) {
       if (level !== null) counts[level]++;
       entryLevel = level;
     }
-    lines.push(makeLine(index + 1, text, styled === null ? null : segments[index], level, continued, stamp > 0 ? [[0, stamp]] : [], stamp));
+    lines.push(makeLine(index + 1, text2, styled === null ? null : segments[index], level, continued, stamp > 0 ? [[0, stamp]] : [], stamp));
   });
   return { lines, format: "text", counts, context: [], dropped, utc: false };
 }
@@ -9340,8 +9459,8 @@ function section(header, relation, depth, indent = 0) {
   const { type, message } = splitHeader(header);
   return { type, message, frames: [], omitted: 0, fields: [], relation, depth, indent, braces: false };
 }
-function splitHeader(text) {
-  const trimmed = text.trim();
+function splitHeader(text2) {
+  const trimmed = text2.trim();
   const match = /^((?:[A-Za-z_$][\w$]*[.:/]{1,2})*[A-Za-z_$][\w$]*(?: ?\[[\w-]+\])?)(?::(?:\s+|$)([\s\S]*))?$/.exec(trimmed);
   if (match !== null && (match[2] !== void 0 || /(?:Error|Exception|Throwable|Panic|Warning|Interrupt|Exit)$/.test(match[1]))) {
     return { type: match[1], message: (match[2] ?? "").trim() };
@@ -9352,8 +9471,8 @@ function appendMessage(target, line) {
   target.message = target.message === "" ? line : `${target.message}
 ${line}`;
 }
-function frame(text, fn, location2, app, source = null) {
-  return { text: text.trim(), fn: fn === null || fn.trim() === "" ? null : fn.trim(), location: location2, app, source };
+function frame(text2, fn, location2, app, source = null) {
+  return { text: text2.trim(), fn: fn === null || fn.trim() === "" ? null : fn.trim(), location: location2, app, source };
 }
 function readTrace2(value) {
   if (value !== void 0 && value !== null && typeof value === "object" && !Array.isArray(value)) {
@@ -9362,14 +9481,14 @@ function readTrace2(value) {
     if (parsed === null) return { ok: false, error: SHAPE_HINT7 };
     return { ok: true, trace: finish(parsed.parsed, parsed.raw) };
   }
-  const text = Array.isArray(value) ? value.every((line) => typeof line === "string") ? value.join("\n") : null : typeof value === "string" ? value : null;
-  if (text === null) return { ok: false, error: SHAPE_HINT7 };
-  const raw = clean(text);
+  const text2 = Array.isArray(value) ? value.every((line) => typeof line === "string") ? value.join("\n") : null : typeof value === "string" ? value : null;
+  if (text2 === null) return { ok: false, error: SHAPE_HINT7 };
+  const raw = clean(text2);
   if (raw === "") return { ok: false, error: "The trace is empty" };
   return { ok: true, trace: finish(parse2(raw), raw) };
 }
-function clean(text) {
-  return stripAnsi(text).replace(/\r\n?/g, "\n").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+function clean(text2) {
+  return stripAnsi(text2).replace(/\r\n?/g, "\n").replace(/^(?:[ \t]*\n)+/, "").trimEnd();
 }
 function finish(parsed, raw) {
   const sections = parsed.sections.filter((s, index) => index === 0 || s.type !== "" || s.message !== "" || s.frames.length > 0).map(({ type, message, frames, omitted, fields: fields2, relation, depth }) => ({ type, message, frames, omitted, fields: fields2, relation, depth }));
@@ -9390,20 +9509,20 @@ function fromObject(record5, relation, depth, level) {
   const stack = fieldText(field(record5, ["stack", "stacktrace", "traceback", "backtrace"]));
   if (name2 === "" && message === "" && stack === null) return null;
   const header = name2 === "" ? message : message === "" ? name2 : `${name2}: ${message}`;
-  let text = clean(stack ?? header);
+  let text2 = clean(stack ?? header);
   if (stack !== null) {
-    const first3 = text.split("\n", 1)[0].trim();
-    const framesOnly = first3 === "" || stackFrame(first3) !== null || /^at\s|@/.test(first3) || /^\s/.test(text);
-    if (framesOnly && header !== "" && !(message !== "" && first3.includes(message.split("\n", 1)[0]))) text = `${header}
-${text}`;
+    const first3 = text2.split("\n", 1)[0].trim();
+    const framesOnly = first3 === "" || stackFrame(first3) !== null || /^at\s|@/.test(first3) || /^\s/.test(text2);
+    if (framesOnly && header !== "" && !(message !== "" && first3.includes(message.split("\n", 1)[0]))) text2 = `${header}
+${text2}`;
   }
-  const parsed = parse2(text);
+  const parsed = parse2(text2);
   const sections = parsed.sections;
   if (sections.length > 0) {
     sections[0].relation = relation;
     for (const each of sections) each.depth += depth;
   }
-  let raw = text;
+  let raw = text2;
   if (level < 8) {
     const cause = field(record5, ["cause"]);
     if (cause !== void 0 && isPlainObject(cause)) {
@@ -9436,23 +9555,23 @@ var DOTNET = /^\s*at \S.*\) in \S.*:line \d+\s*$|^\s*---> \S|^Unhandled exceptio
 var JAVA = /^\s*at [\w$.<>/-]+\((?:[\w$.-]+\.(?:java|kt|kts|scala|groovy|clj)(?::\d+)?|Native Method|Unknown Source)\)\s*$/m;
 var RUBY = /^\S+?:\d+:in [`'].*?': [\s\S]*?\([\w:]+\)\s*$|^\s+from \S+?:\d+:in [`']/m;
 var SWIFT = /^\S+?\.swift:\d+: Fatal error: /m;
-function parse2(text) {
-  if (PYTHON.test(text)) return parsePython(text);
-  if (GO.test(text) && /\.go:\d+/.test(text)) return parseGo(text);
-  if (RUST.test(text)) return parseRust(text);
-  if (DOTNET.test(text)) return parseDotnet(text);
-  if (JAVA.test(text)) return parseJava(text);
-  if (RUBY.test(text)) return parseRuby(text);
-  if (SWIFT.test(text)) return parseSwift(text);
-  return parseJavaScript(text);
+function parse2(text2) {
+  if (PYTHON.test(text2)) return parsePython(text2);
+  if (GO.test(text2) && /\.go:\d+/.test(text2)) return parseGo(text2);
+  if (RUST.test(text2)) return parseRust(text2);
+  if (DOTNET.test(text2)) return parseDotnet(text2);
+  if (JAVA.test(text2)) return parseJava(text2);
+  if (RUBY.test(text2)) return parseRuby(text2);
+  if (SWIFT.test(text2)) return parseSwift(text2);
+  return parseJavaScript(text2);
 }
 var V8_FRAME = /^at\s+(?:(.+?)\s+\((.*)\)|(.+))$/;
 var AT_SIGN_FRAME = /^([^\s@]*)@(\S.*?)$/;
 var RUNTIME_NOTE = /^(?:Node\.js|Deno|Bun) v\d[\w.-]*$/;
 var OMITTED = /^\.\.\. (\d+) lines? matching cause stack trace \.\.\.$/;
 var PROPERTY = /^((?:[\w$]+|'[^']*'|"[^"]*"|\[[\w$.]+\])):\s(.*?),?$/;
-function parseJavaScript(text) {
-  const lines = text.split("\n");
+function parseJavaScript(text2) {
+  const lines = text2.split("\n");
   const sections = [];
   const notes = [];
   const lists = [];
@@ -9532,9 +9651,9 @@ function parseJavaScript(text) {
       open3(cause[1], "cause", indent);
       continue;
     }
-    const list2 = lists[lists.length - 1];
-    if (list2 !== void 0 && (list2.members === null ? indent > list2.indent : indent === list2.members)) {
-      list2.members = indent;
+    const list3 = lists[lists.length - 1];
+    if (list3 !== void 0 && (list3.members === null ? indent > list3.indent : indent === list3.members)) {
+      list3.members = indent;
       open3(trimmed.replace(/,$/, ""), "member", indent);
       continue;
     }
@@ -9559,16 +9678,16 @@ function parseJavaScript(text) {
     if (location2 !== null) target.frames.push(frame(trimmed, null, location2, location2.app));
   }
   const hasV8 = sections.some((s) => s.frames.some((f) => f.text.startsWith("at ")));
-  return { language: browser || hasV8 ? "javascript" : "text", sections: sections.length > 0 ? sections : [section(text, null, 0)], notes, reversed: false };
+  return { language: browser || hasV8 ? "javascript" : "text", sections: sections.length > 0 ? sections : [section(text2, null, 0)], notes, reversed: false };
 }
 var PYTHON_FRAME = /^(\s*)File "([^"]+)", line (\d+)(?:, in (.+))?$/;
 var PYTHON_CHAIN = {
   "The above exception was the direct cause of the following exception:": "cause",
   "During handling of the above exception, another exception occurred:": "context"
 };
-function parsePython(text) {
+function parsePython(text2) {
   const chunks = [{ lines: [], joined: null }];
-  for (const line of text.split("\n")) {
+  for (const line of text2.split("\n")) {
     const relation = PYTHON_CHAIN[line.trim()];
     if (relation !== void 0) chunks.push({ lines: [], joined: relation });
     else chunks[chunks.length - 1].lines.push(line);
@@ -9613,8 +9732,8 @@ function parsePython(text) {
   }
   return { language: "python", sections, notes: [], reversed: true };
 }
-function parseGo(text) {
-  const lines = text.split("\n");
+function parseGo(text2) {
+  const lines = text2.split("\n");
   const notes = [];
   const head = lines.findIndex((line) => GO.test(line));
   const match = /^(panic|fatal error): ([\s\S]*)$/.exec(lines[head]);
@@ -9653,8 +9772,8 @@ function parseGo(text) {
 }
 var RUST_HEAD = /^thread '([^']*)'(?: \(\d+\))? panicked at (?:'([\s\S]*?)', )?(\S+?:\d+:\d+):?\s*$/;
 var RUST_RUNTIME = /^(?:<?(?:std|core|alloc|test|tokio|futures)::|<[^>]*\b(?:std|core|alloc)::|__rustc::|rust_begin_unwind|__rust_|_?start$|__libc_start|start_thread|_?main$|<unknown>$)/;
-function parseRust(text) {
-  const lines = text.split("\n");
+function parseRust(text2) {
+  const lines = text2.split("\n");
   const notes = [];
   const head = lines.findIndex((line) => RUST.test(line));
   const match = RUST_HEAD.exec(lines[head]);
@@ -9689,10 +9808,10 @@ function parseRust(text) {
 }
 var DOTNET_FRAME = /^at\s+(.+?)(?:\s+in\s+(.+):line\s+(\d+))?$/;
 var DOTNET_RUNTIME = /^(?:System|Microsoft|Xunit|NUnit|Internal)\./;
-function parseDotnet(text) {
+function parseDotnet(text2) {
   const sections = [];
   const open3 = [];
-  for (const line of text.split("\n")) {
+  for (const line of text2.split("\n")) {
     const trimmed = line.trim();
     if (trimmed === "" || /^--- End of stack trace from previous location/.test(trimmed)) continue;
     if (/^--- End of inner exception stack trace ---$/.test(trimmed)) {
@@ -9723,10 +9842,10 @@ function parseDotnet(text) {
   return { language: "dotnet", sections, notes: [], reversed: false };
 }
 var JVM_AT = /^at\s+([\w$.<>/-]+)\((.*)\)$/;
-function parseJava(text) {
+function parseJava(text2) {
   const sections = [];
   const notes = [];
-  for (const line of text.split("\n")) {
+  for (const line of text2.split("\n")) {
     const trimmed = line.trim();
     if (trimmed === "") continue;
     const tabs = /^\t*/.exec(line)[0].length;
@@ -9763,8 +9882,8 @@ function parseJava(text) {
   return { language: "java", sections, notes, reversed: false };
 }
 var RUBY_FRAME = /^(?:from\s+)?(.+?):(\d+):in [`'](.*?)'(?::\s([\s\S]*))?$/;
-function parseRuby(text) {
-  const lines = text.split("\n");
+function parseRuby(text2) {
+  const lines = text2.split("\n");
   let made = null;
   for (const line of lines) {
     const trimmed = line.trim();
@@ -9786,10 +9905,10 @@ function parseRuby(text) {
   }
   return { language: "ruby", sections: made === null ? [] : [made], notes: [], reversed: false };
 }
-function parseSwift(text) {
+function parseSwift(text2) {
   const sections = [];
   const notes = [];
-  for (const line of text.split("\n")) {
+  for (const line of text2.split("\n")) {
     const match = /^(\S+?\.swift):(\d+): Fatal error: (.*)$/.exec(line.trim());
     if (match === null) {
       if (line.trim() !== "" && sections.length === 0) notes.push(line.trim());
@@ -10201,8 +10320,8 @@ function readBoard(items, columns) {
   const named = Array.isArray(columns) ? [...new Set(columns.map(boardStatus).filter((status) => status !== NO_STATUS))] : [];
   for (const column of Array.isArray(columns) ? columns : []) {
     const status = boardStatus(column);
-    const text = str8(column);
-    if (text !== null && !given.has(status)) given.set(status, text);
+    const text2 = str8(column);
+    if (text2 !== null && !given.has(status)) given.set(status, text2);
   }
   const byStatus = /* @__PURE__ */ new Map();
   for (const card of cards) {
@@ -10640,8 +10759,8 @@ function shortValue(key, value) {
 }
 function factText(value) {
   if (typeof value === "boolean") return value ? "yes" : "no";
-  const text = str9(value);
-  if (text !== null) return text;
+  const text2 = str9(value);
+  if (text2 !== null) return text2;
   if (value === void 0 || value === null || typeof value !== "object") return null;
   try {
     return JSON.stringify(value);
@@ -10674,13 +10793,13 @@ function rawFacts(value) {
   const seen = /* @__PURE__ */ new Set();
   for (const [given, raw] of pairs2) {
     if (out.length >= MAX_FACTS) break;
-    const text = factText(raw);
-    if (text === null) continue;
+    const text2 = factText(raw);
+    if (text2 === null) continue;
     const alias = KEY_ALIASES[given.toLowerCase().replace(/[\s_.-]+/g, "")];
     const key = alias ?? given.trim();
     if (key === "" || seen.has(key)) continue;
     seen.add(key);
-    out.push({ key, label: alias === void 0 ? key : KEY_LABEL[key] ?? key, value: text });
+    out.push({ key, label: alias === void 0 ? key : KEY_LABEL[key] ?? key, value: text2 });
   }
   const rank2 = (key) => {
     const index = KEY_ORDER.indexOf(key);
@@ -10690,19 +10809,19 @@ function rawFacts(value) {
 }
 var IMAGE_EXTENSION2 = /\.(png|jpe?g|gif|webp|avif|heic)(\?.*)?$/i;
 function evidenceOf(raw, label5 = null) {
-  const text = raw.trim();
-  if (/^https?:\/\/\S+$/i.test(text)) {
-    return IMAGE_EXTENSION2.test(text) && /^https:/i.test(text) ? { kind: "image", src: text, label: label5 } : { kind: "url", url: text, label: label5 };
+  const text2 = raw.trim();
+  if (/^https?:\/\/\S+$/i.test(text2)) {
+    return IMAGE_EXTENSION2.test(text2) && /^https:/i.test(text2) ? { kind: "image", src: text2, label: label5 } : { kind: "url", url: text2, label: label5 };
   }
-  const pathLike = !/\s/.test(text) && (/^(\/|\.{1,2}\/|~\/|\$[A-Z_]+)/.test(text) || text.includes("/") || /\.[a-z0-9]{1,6}(:\d+)?$/i.test(text));
+  const pathLike = !/\s/.test(text2) && (/^(\/|\.{1,2}\/|~\/|\$[A-Z_]+)/.test(text2) || text2.includes("/") || /\.[a-z0-9]{1,6}(:\d+)?$/i.test(text2));
   if (pathLike) {
-    const located = /^(.*?):(\d+)(?::\d+)?$/.exec(text);
-    const path4 = located === null ? text : located[1];
+    const located = /^(.*?):(\d+)(?::\d+)?$/.exec(text2);
+    const path4 = located === null ? text2 : located[1];
     const line = located === null ? null : Number(located[2]);
     if (IMAGE_EXTENSION2.test(path4)) return { kind: "image", src: path4, label: label5 };
     return { kind: "file", path: path4, line, label: label5 };
   }
-  return { kind: "text", text, label: label5 };
+  return { kind: "text", text: text2, label: label5 };
 }
 function evidenceItem(value) {
   if (typeof value === "string") return value.trim() === "" ? null : evidenceOf(value);
@@ -10723,8 +10842,8 @@ function evidenceItem(value) {
     if (read.kind === "file") return { ...read, line: line ?? read.line };
     return read;
   }
-  const text = str9(fields2.text ?? fields2.note ?? fields2.output ?? fields2.message);
-  return text === null ? null : { kind: "text", text, label: label5 };
+  const text2 = str9(fields2.text ?? fields2.note ?? fields2.output ?? fields2.message);
+  return text2 === null ? null : { kind: "text", text: text2, label: label5 };
 }
 function evidenceList(fields2) {
   const out = [];
@@ -11005,11 +11124,11 @@ function specToMarkdown(source, data) {
 function hasKind(value, kind) {
   return typeof value === "object" && value !== null && "kind" in value && value.kind === kind;
 }
-function list(value) {
+function list2(value) {
   return Array.isArray(value) ? value : [];
 }
 function children3(value) {
-  return list(value).filter((child2) => hasKind(child2, "node"));
+  return list2(value).filter((child2) => hasKind(child2, "node"));
 }
 function fields(item, key) {
   return isPlainObject(item) ? item : { [key]: item };
@@ -11035,12 +11154,12 @@ function blocks(nodes, row) {
     } else if (node2.type === previous && (node2.type === "Button" || row && node2.type === "Metric")) {
       out[out.length - 1] += ` \xB7 ${node2.type === "Button" ? buttonLabel(node2) : block(node2)}`;
     } else {
-      const text = block(node2);
-      if (icon !== "" && text !== "" && !text.includes("\n") && !/^[|>#-]/.test(text)) {
-        out.push(`${icon} ${text}`);
+      const text2 = block(node2);
+      if (icon !== "" && text2 !== "" && !text2.includes("\n") && !/^[|>#-]/.test(text2)) {
+        out.push(`${icon} ${text2}`);
       } else {
         if (icon !== "") out.push(icon);
-        out.push(text);
+        out.push(text2);
       }
       icon = "";
     }
@@ -11085,8 +11204,8 @@ function field2(node2) {
   const label5 = inline(node2.props.label) || name2.charAt(0).toUpperCase() + name2.slice(1);
   return { label: label5, value: hasKind(binding, "binding") ? binding.value : null };
 }
-function labelled(label5, text) {
-  return label5 === "" ? text : `${label5}: ${text}`;
+function labelled(label5, text2) {
+  return label5 === "" ? text2 : `${label5}: ${text2}`;
 }
 function finite2(value) {
   return typeof value === "number" && Number.isFinite(value);
@@ -11102,7 +11221,7 @@ function location(path4, from, to) {
 }
 function pairs(value) {
   if (value !== void 0 && isPlainObject(value)) return Object.entries(value);
-  return list(value).flatMap((item) => {
+  return list2(value).flatMap((item) => {
     if (Array.isArray(item)) return item.length >= 2 ? [[item[0], item[1]]] : [];
     const pair = fields(item, "");
     if (isPlainObject(item) && Object.hasOwn(pair, "label")) return [[pair.label, pair.value ?? null]];
@@ -11136,7 +11255,7 @@ function treeEntries(items, into) {
       const note = inline(node2.note);
       if (note !== "") entry.note = note;
       if (raw !== label5 || Array.isArray(node2.children)) entry.folder = true;
-      treeEntries(list(node2.children), entry.children);
+      treeEntries(list2(node2.children), entry.children);
     }
   }
   return into;
@@ -11167,7 +11286,7 @@ function conversion(ratio) {
 }
 var MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function calendarMarkdown(label5, days) {
-  const entries = days !== void 0 && isPlainObject(days) ? Object.entries(days) : list(days).map((item) => {
+  const entries = days !== void 0 && isPlainObject(days) ? Object.entries(days) : list2(days).map((item) => {
     if (Array.isArray(item)) return [item[0], item[1] ?? 1];
     const day = fields(item, "date");
     return [day.date, day.value === void 0 ? 1 : day.value];
@@ -11222,8 +11341,17 @@ function block(node2) {
       return paragraphs(blocks(children3(props.children), false));
     case "Divider":
       return "---";
+    case "When": {
+      const condition = props.condition;
+      const shown = condition !== null && condition !== void 0 && condition !== false && condition !== 0 && condition !== "";
+      return shown ? paragraphs(blocks(children3(props.children), false)) : "";
+    }
     case "Text":
       return inline(props.text);
+    case "Math": {
+      const tex = inline(props.tex);
+      return props.display === true ? fence(tex, "math") : `$${tex}$`;
+    }
     case "Draft": {
       const title = inline(props.title);
       const body = inline(props.markdown);
@@ -11231,9 +11359,9 @@ function block(node2) {
     }
     case "Callout": {
       const title = inline(props.title);
-      const text = inline(props.text);
+      const text2 = inline(props.text);
       const dot = lookup(TONE_DOTS, inline(props.tone) || "info");
-      const content2 = title === "" ? `${dot} ${text}` : paragraphs([`${dot} **${title}**`, text]);
+      const content2 = title === "" ? `${dot} ${text2}` : paragraphs([`${dot} **${title}**`, text2]);
       return content2.split("\n").map((line) => line === "" ? ">" : `> ${line}`).join("\n");
     }
     case "Icon":
@@ -11259,7 +11387,7 @@ function block(node2) {
       return `\u{1F5BC} ${alt === "" ? src : `${alt} (${src})`}`;
     }
     case "Table":
-      return table3(list(props.columns), list(props.rows));
+      return table3(list2(props.columns), list2(props.rows));
     case "Chart": {
       const unit = inline(props.unit).trim();
       const withUnit = (name2) => unit === "" ? name2 : `${name2} (${unit})`;
@@ -11267,9 +11395,9 @@ function block(node2) {
       const named = Array.isArray(series) ? [["Value", series]] : isPlainObject(series) ? Object.entries(series).map(([name2, entry]) => [
         name2,
         // A named series is a list of numbers or {values, tone} (the Chart series check accepts both).
-        list(isPlainObject(entry) ? entry.values : entry)
+        list2(isPlainObject(entry) ? entry.values : entry)
       ]) : [];
-      const labels3 = list(props.labels);
+      const labels3 = list2(props.labels);
       if (props.type === "pie") {
         const [name2, values] = named[0] ?? ["Value", []];
         const slices = labels3.map((_, index) => {
@@ -11311,8 +11439,15 @@ function block(node2) {
         })
       );
     }
+    case "EChart": {
+      const title = inline(props.title).trim();
+      const prefix = title === "" ? "" : `**${title}**
+
+`;
+      return `${prefix}ECharts interactive chart`;
+    }
     case "Sparkline": {
-      const values = list(props.values).filter(finite2);
+      const values = list2(props.values).filter(finite2);
       if (values.length < 2) return values.map(String).join("");
       return `${values[0]} \u2192 ${values[values.length - 1]} (min ${Math.min(...values)}, max ${Math.max(...values)})`;
     }
@@ -11323,14 +11458,14 @@ function block(node2) {
       return labelled(inline(props.label), amount);
     }
     case "Steps":
-      return list(props.items).map((item, index) => {
+      return list2(props.items).map((item, index) => {
         const step = fields(item, "title");
         const detail = inline(step.detail);
         const marker = lookup(STEP_MARKERS, inline(step.status));
         return `${index + 1}. ${marker}${inline(step.title)}${detail === "" ? "" : ` \u2014 ${detail}`}`;
       }).join("\n");
     case "Timeline":
-      return list(props.items).map((item) => {
+      return list2(props.items).map((item) => {
         const event = fields(item, "title");
         const dot = lookup(TONE_DOTS, inline(event.tone));
         const head = [inline(event.time), inline(event.title)].filter((part) => part !== "").join(" \xB7 ");
@@ -11338,9 +11473,9 @@ function block(node2) {
         return `- ${dot === "" ? "" : `${dot} `}${head}${detail === "" ? "" : ` \u2014 ${detail}`}`;
       }).join("\n");
     case "Tree":
-      return treeLines(treeEntries(list(props.items), []), 0).join("\n");
+      return treeLines(treeEntries(list2(props.items), []), 0).join("\n");
     case "Tabs": {
-      const labels3 = list(props.labels);
+      const labels3 = list2(props.labels);
       return paragraphs(
         children3(props.children).map((child2, index) => {
           const label5 = inline(labels3[index]);
@@ -11361,6 +11496,8 @@ ${fence(props.code, inline(props.language))}` : where;
       return fence(inline(props.patch), "diff");
     case "Diagram":
       return diagramMarkdown(inline(props.mermaid), props.details);
+    case "Mermaid":
+      return fence(inline(props.code), "mermaid");
     case "File": {
       const line = inline(props.line);
       return `\`${inline(props.path)}${line === "" ? "" : `:${line}`}\``;
@@ -11376,11 +11513,11 @@ ${fence(props.code, inline(props.language))}` : where;
     case "Choice":
     case "Select": {
       const { label: label5, value } = field2(node2);
-      return labelled(label5, `${inline(value) || "\u2014"} (${list(props.options).map(inline).join(", ")})`);
+      return labelled(label5, `${inline(value) || "\u2014"} (${list2(props.options).map(inline).join(", ")})`);
     }
     case "Radio": {
       const { label: label5, value } = field2(node2);
-      const options = list(props.options).map((item) => {
+      const options = list2(props.options).map((item) => {
         const option = fields(item, "value");
         const picked = value !== null && option.value === value;
         const detail = inline(option.detail);
@@ -11390,15 +11527,18 @@ ${fence(props.code, inline(props.language))}` : where;
     }
     case "Checklist": {
       const { label: label5, value } = field2(node2);
-      const picked = list(value);
-      const items = list(props.options).map((option) => `- [${picked.includes(option) ? "x" : " "}] ${inline(option)}`);
+      const picked = list2(value);
+      const items = (checklistOptions(props.options) ?? []).map((option) => {
+        const detail = option.detail === null ? "" : ` \u2014 ${inline(option.detail)}`;
+        return `- [${picked.includes(option.value) ? "x" : " "}] ${inline(option.label)}${detail}`;
+      });
       return [label5 === "" ? "" : `${label5}:`, ...items].filter((line) => line !== "").join("\n");
     }
     case "ListEditor": {
       const { label: label5, value } = field2(node2);
       return labelledLines(
         label5,
-        list(value).map((item) => `- ${inline(item)}`)
+        list2(value).map((item) => `- ${inline(item)}`)
       );
     }
     case "Stepper":
@@ -11426,11 +11566,11 @@ ${fence(props.code, inline(props.language))}` : where;
     }
     case "Quiz":
       return paragraphs(
-        list(props.questions).map((item, index) => {
+        list2(props.questions).map((item, index) => {
           const question = fields(item, "q");
           const marker = `${index + 1}. `;
           const indent = " ".repeat(marker.length);
-          const options = list(question.options);
+          const options = list2(question.options);
           const answer = question.answer;
           const correct = typeof answer === "number" && Number.isInteger(answer) && answer >= 0 && answer < options.length ? `${String.fromCharCode(65 + answer)}. ${inline(options[answer])}` : "";
           const why = inline(question.why);
@@ -11444,7 +11584,7 @@ ${fence(props.code, inline(props.language))}` : where;
         })
       );
     case "Flashcards":
-      return list(props.cards).map((item) => {
+      return list2(props.cards).map((item) => {
         const card = fields(item, "front");
         const back = inline(card.back);
         return `- ${inline(card.front)}${back === "" ? "" : ` \u2192 ${back}`}`;
@@ -11454,11 +11594,11 @@ ${fence(props.code, inline(props.language))}` : where;
     case "OptionCards": {
       const { label: label5, value } = field2(node2);
       const multiple = Array.isArray(value);
-      const options = list(props.options).flatMap((item) => {
+      const options = list2(props.options).flatMap((item) => {
         const option = fields(item, "value");
         const chosen = option.value ?? option.title;
         if (chosen === void 0 || chosen === null) return [];
-        const picked = multiple ? list(value).includes(chosen) : chosen === value;
+        const picked = multiple ? list2(value).includes(chosen) : chosen === value;
         const marker = multiple ? `[${picked ? "x" : " "}]` : picked ? "\u25C9" : "\u25CB";
         const detail = inline(option.detail);
         return [`- ${marker} ${inline(option.title ?? chosen)}${detail === "" ? "" : ` \u2014 ${detail}`}`];
@@ -11468,7 +11608,7 @@ ${fence(props.code, inline(props.language))}` : where;
     case "Swatches": {
       const bound = hasKind(props.value, "binding");
       const { label: label5, value } = field2(node2);
-      const colors = list(props.colors).flatMap((item) => {
+      const colors = list2(props.colors).flatMap((item) => {
         const color = fields(item, "value");
         const css = inline(color.value).trim();
         if (css === "") return [];
@@ -11482,7 +11622,7 @@ ${fence(props.code, inline(props.language))}` : where;
     case "EditableTable": {
       const { label: label5, value } = field2(node2);
       const columns = editableColumns(props.columns);
-      const rows = list(value).map((item) => {
+      const rows = list2(value).map((item) => {
         const row = fields(item, "");
         return columns.map(({ key }) => {
           const cell3 = Object.hasOwn(row, key) ? row[key] : null;
@@ -11495,7 +11635,7 @@ ${fence(props.code, inline(props.language))}` : where;
       ]);
     }
     case "FollowUps": {
-      const prompts = list(props.prompts).map((prompt) => inline(prompt).trim()).filter((prompt) => prompt !== "");
+      const prompts = list2(props.prompts).map((prompt) => inline(prompt).trim()).filter((prompt) => prompt !== "");
       return prompts.length === 0 ? "" : ["Follow-ups:", ...prompts.map((prompt) => `- ${prompt}`)].join("\n");
     }
     case "Entity": {
@@ -11512,10 +11652,10 @@ ${fence(props.code, inline(props.language))}` : where;
       ]);
     }
     case "Sources": {
-      const lines = list(props.links).flatMap((item, index) => {
+      const lines = list2(props.links).flatMap((item, index) => {
         const source = fields(item, "url");
         const raw = inline(source.url).trim();
-        if (raw === "" && index === list(props.links).length - 1) return [];
+        if (raw === "" && index === list2(props.links).length - 1) return [];
         const marker = `${index + 1}. `;
         const url2 = webUrl3(raw, ["https:"]);
         if (url2 === null) return [`${marker}${raw || "\u2014"} _(not an https link)_`];
@@ -11527,16 +11667,25 @@ ${fence(props.code, inline(props.language))}` : where;
       });
       return lines.length === 0 ? "" : ["Sources:", ...lines].join("\n");
     }
+    case "Visual": {
+      const title = inline(props.title).trim();
+      return title === "" ? "[Visual: self-contained HTML]" : `[Visual: ${title}] self-contained HTML`;
+    }
+    case "Scene3D": {
+      const title = inline(props.title).trim();
+      const count2 = list2(props.meshes).length;
+      return `[3D scene${title === "" ? "" : `: ${title}`}] ${count2} mesh${count2 === 1 ? "" : "es"}`;
+    }
     case "Hotspots": {
       const src = inline(props.image).trim();
-      const points = list(props.points).flatMap((item, index) => {
+      const points = list2(props.points).flatMap((item, index) => {
         const point = fields(item, "title");
         const title = inline(point.title).trim() || `Point ${index + 1}`;
         const body = inline(point.text).trim();
         const marker = `${index + 1}. `;
-        const text = body.replace(/\n(?=[^\n])/g, `
+        const text2 = body.replace(/\n(?=[^\n])/g, `
 ${" ".repeat(marker.length)}`);
-        return [`${marker}**${title}**${body === "" ? "" : ` \u2014 ${text}`}`];
+        return [`${marker}**${title}**${body === "" ? "" : ` \u2014 ${text2}`}`];
       });
       return paragraphs([remoteImage(src, "") ?? (src === "" ? "" : `\u{1F5BC} ${src}`), points.join("\n")]);
     }
@@ -11545,9 +11694,9 @@ ${" ".repeat(marker.length)}`);
       return searchedImage(query, inline(props.alt).trim() || query);
     }
     case "Gallery":
-      return paragraphs(list(props.images).map(galleryImage));
+      return paragraphs(list2(props.images).map(galleryImage));
     case "Map":
-      return placeList(list(props.places), props.route === true);
+      return placeList(list2(props.places), props.route === true);
     case "Gauge": {
       const min = finite2(props.min) ? props.min : 0;
       const max = finite2(props.max) ? props.max : 100;
@@ -11557,7 +11706,7 @@ ${" ".repeat(marker.length)}`);
       return calendarMarkdown(inline(props.label), props.days);
     case "SegmentedBar": {
       const unit = inline(props.unit).trim();
-      const parts = list(props.parts).map((part) => fields(part, "label")).filter((part) => finite2(part.value) && part.value >= 0);
+      const parts = list2(props.parts).map((part) => fields(part, "label")).filter((part) => finite2(part.value) && part.value >= 0);
       const sum2 = parts.reduce((all, part) => all + part.value, 0);
       return table3(
         ["", unit === "" ? "Value" : `Value (${unit})`, "%"],
@@ -11569,7 +11718,7 @@ ${" ".repeat(marker.length)}`);
     }
     case "Walkthrough":
       return paragraphs(
-        list(props.steps).map((item, index) => {
+        list2(props.steps).map((item, index) => {
           const step = fields(item, "body");
           const title = inline(step.title).trim();
           const code = inline(step.code);
@@ -11581,7 +11730,7 @@ ${" ".repeat(marker.length)}`);
         })
       );
     case "List":
-      return list(props.items).flatMap((item) => {
+      return list2(props.items).flatMap((item) => {
         const row = fields(item, "title");
         const title = inline(row.title).trim();
         if (title === "") return [];
@@ -11594,7 +11743,7 @@ ${" ".repeat(marker.length)}`);
         return [`- ${dot === "" ? "" : `${dot} `}${url2 === null ? `**${title}**` : link(title, url2)}${tail === "" ? "" : ` \u2014 ${tail}`}`];
       }).join("\n");
     case "Calendar":
-      return eventCalendarMarkdown(list(props.events), inline(props.month));
+      return eventCalendarMarkdown(list2(props.events), inline(props.month));
     case "Changes":
     case "Commits":
     case "PullRequest":
@@ -11651,7 +11800,7 @@ ${" ".repeat(marker.length)}`);
   }
 }
 function editableColumns(value) {
-  return list(value).flatMap((item) => {
+  return list2(value).flatMap((item) => {
     const column = fields(item, "key");
     const key = inline(column.key).trim();
     if (key === "") return [];
@@ -11698,7 +11847,7 @@ function imageSearches(roots) {
     } else if (hasKind(value, "node")) {
       if (value.type === "ImageSearch") queries.add(inline(value.props.query).trim());
       if (value.type === "Gallery") {
-        for (const item of list(value.props.images)) {
+        for (const item of list2(value.props.images)) {
           const image = fields(item, "src");
           if (inline(image.src).trim() === "") queries.add(inline(image.query).trim());
         }
@@ -11865,14 +12014,14 @@ function moreLine(shown, total2, noun) {
   return more > 0 ? `_\u2026 and ${more} more ${noun}${more === 1 ? "" : "s"}_` : "";
 }
 function projectMarkdown(node2) {
-  const text = PROJECT_TEXT[node2.type];
-  if (text === void 0) return "";
+  const text2 = PROJECT_TEXT[node2.type];
+  if (text2 === void 0) return "";
   const request = projectRequest(node2);
   if (request === null) return "";
   if (!request.ok) return `_(error: ${request.error})_`;
   const answer = projectAnswers.get(projectRequestKey(request.value));
-  if (answer === void 0) return text.unanswered;
-  if (!answer.ok) return `**${text.title}** \xB7 _${answer.message}_`;
+  if (answer === void 0) return text2.unanswered;
+  if (!answer.ok) return `**${text2.title}** \xB7 _${answer.message}_`;
   if ("scope" in answer) return changesMarkdown(answer);
   if ("commits" in answer) {
     const limit = parseCommitLimit(node2.props.limit);
@@ -12138,8 +12287,8 @@ function environmentGit(environment) {
   return [uncommittedLabel(checkout), position, pr];
 }
 var SEVERITY_DOTS = { critical: "\u{1F534}", high: "\u{1F534}", medium: "\u{1F7E0}", low: "\u{1F535}", info: "\u26AA" };
-function escapeProse(text) {
-  return text.split(/(`[^`\n]*`)/).map((part, index) => index % 2 === 1 ? part : part.replace(/[*_[\]\\<>]/g, "\\$&")).join("");
+function escapeProse(text2) {
+  return text2.split(/(`[^`\n]*`)/).map((part, index) => index % 2 === 1 ? part : part.replace(/[*_[\]\\<>]/g, "\\$&")).join("");
 }
 function findingsMarkdown(items, title) {
   const read = readFindings(items);
@@ -12428,7 +12577,7 @@ function stackTraceMarkdown(value, title) {
     if (rows.length > TRACE_FRAMES) lines.push(`  \u2026 ${rows.length - TRACE_FRAMES} more`);
     if (section2.omitted > 0) lines.push(`  \u2026 ${section2.omitted} more as in ${read.trace.language === "java" ? "the error above" : "the cause"}`);
     const body = [...rest, ...rest.length > 0 && lines.length > 0 ? [""] : [], ...lines];
-    const fields2 = section2.fields.map(([key, text]) => `${key} ${text}`).join(" \xB7 ");
+    const fields2 = section2.fields.map(([key, text2]) => `${key} ${text2}`).join(" \xB7 ");
     return paragraphs([fields2 === "" ? head : `${head}  
 ${fields2}`, body.length === 0 ? "" : fence(body.join("\n"), "")]);
   });
@@ -12438,7 +12587,7 @@ function logsMarkdown(value, command, exit) {
   const read = readLogs(value);
   if (!read.ok) return `_(${read.error})_`;
   const { lines, counts, context, utc: utc2 } = read.output;
-  const clip2 = (text) => text.length > LOG_LINE_CHARS ? `${text.slice(0, LOG_LINE_CHARS - 1)}\u2026` : text;
+  const clip2 = (text2) => text2.length > LOG_LINE_CHARS ? `${text2.slice(0, LOG_LINE_CHARS - 1)}\u2026` : text2;
   const nouns = { fatal: "fatal", error: "error", warn: "warning" };
   const facts = [
     command === "" ? "**Output**" : command.includes("`") ? `\`\` $ ${command} \`\`` : `\`$ ${command}\``,
@@ -12447,7 +12596,7 @@ function logsMarkdown(value, command, exit) {
     ...LOG_LEVELS.filter((level) => Object.hasOwn(nouns, level) && counts[level] > 0).map(
       (level) => `${counts[level]} ${nouns[level]}${counts[level] === 1 || level === "fatal" ? "" : "s"}`
     ),
-    ...context.map(([key, text]) => `${key} ${text}`),
+    ...context.map(([key, text2]) => `${key} ${text2}`),
     utc2 ? "times UTC" : ""
   ].filter((fact) => fact !== "");
   if (lines.length === 0) return paragraphs([facts.join(" \xB7 "), "_No output._"]);
@@ -12587,8 +12736,8 @@ function dependenciesMarkdown(value) {
   }
   return paragraphs(parts);
 }
-function plainMarkdown(text) {
-  return text.replace(/[*_`[\]\\<>]/g, "\\$&");
+function plainMarkdown(text2) {
+  return text2.replace(/[*_`[\]\\<>]/g, "\\$&");
 }
 function comparisonConditions(row, shared) {
   const comparability = row.comparability;
@@ -12624,8 +12773,8 @@ function allRunsMarkdown(report) {
         if (run.status !== "ok") return runStatusWord(run);
         if (!Object.hasOwn(run.values, metric.key)) return "\u2014";
         const value = run.values[metric.key];
-        const text = formatAmount(value, metric.unit, 4);
-        return cohort.best[metric.key] === value ? `**${text}** \u2605` : text;
+        const text2 = formatAmount(value, metric.unit, 4);
+        return cohort.best[metric.key] === value ? `**${text2}** \u2605` : text2;
       }),
       ...conditions.length === 0 ? [] : [conditions.flatMap((key) => Object.hasOwn(run.context, key) ? [`${key} ${run.context[key]}`] : []).join(" \xB7 ")],
       ...notes ? [run.note ?? ""] : []
@@ -13257,8 +13406,8 @@ ${source}
   for (const request of program === null ? [] : collectLoads(program)) {
     const loaded = await loadGalleryFile(request.path, { raw: true });
     if (!loaded.ok || typeof loaded.value !== "string") continue;
-    const text = loaded.value.trim();
-    const shown = text.length > DATA_PREVIEW_CHARS ? `${text.slice(0, DATA_PREVIEW_CHARS)}\u2026` : text;
+    const text2 = loaded.value.trim();
+    const shown = text2.length > DATA_PREVIEW_CHARS ? `${text2.slice(0, DATA_PREVIEW_CHARS)}\u2026` : text2;
     parts.push(`"${request.path}" in this example holds:
 ${shown}`);
   }
@@ -13984,7 +14133,7 @@ async function discoverGitWorktrees(cwd) {
   const res = await runGit(cwd, ["worktree", "list", "--porcelain"]);
   if (!res.ok || !res.stdout.trim()) return [];
   const blocks2 = res.stdout.trim().split(/\n\s*\n/);
-  const list2 = [];
+  const list3 = [];
   let mainId = cwd;
   for (let i = 0; i < blocks2.length; i++) {
     const lines = blocks2[i].split("\n");
@@ -13993,7 +14142,7 @@ async function discoverGitWorktrees(cwd) {
     const dir = wtLine.slice("worktree ".length).trim();
     if (!dir) continue;
     if (i === 0) mainId = dir;
-    list2.push({
+    list3.push({
       id: dir,
       title: path2.basename(dir) || dir,
       workspaceDirectory: dir,
@@ -14003,7 +14152,7 @@ async function discoverGitWorktrees(cwd) {
       archivingAt: null
     });
   }
-  return list2;
+  return list3;
 }
 async function resolveWorkspacesForAgent(bridge, agentId) {
   const [hostWorkspaces, cwd] = await Promise.all([
@@ -14234,10 +14383,10 @@ async function uiMarkdown(spec, load, find, project) {
   const { roots } = evaluate(compiled.program, initialState(compiled.program, data), data);
   return rootsMarkdown(roots, find, project);
 }
-async function renderReplyMarkdown(text, load, find, project) {
-  const lines = text.split("\n");
+async function renderReplyMarkdown(text2, load, find, project) {
+  const lines = text2.split("\n");
   const fences = findFences(lines).filter((fence2) => fence2.language === "ui" || fence2.language === "app");
-  if (fences.length === 0) return text;
+  if (fences.length === 0) return text2;
   const output2 = [];
   let next = 0;
   for (const fence2 of fences) {
@@ -14444,7 +14593,7 @@ var WebCache = class {
   }
 };
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/external.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/classic/external.js
 var external_exports = {};
 __export(external_exports, {
   $brand: () => $brand,
@@ -14707,7 +14856,7 @@ __export(external_exports, {
   xor: () => xor
 });
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/index.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/index.js
 var core_exports2 = {};
 __export(core_exports2, {
   $ZodAny: () => $ZodAny,
@@ -15024,7 +15173,7 @@ __export(core_exports2, {
   withParser: () => withParser
 });
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/util.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/util.js
 var util_exports = {};
 __export(util_exports, {
   BIGINT_FORMAT_RANGES: () => BIGINT_FORMAT_RANGES,
@@ -15068,7 +15217,7 @@ __export(util_exports, {
   hexToUint8Array: () => hexToUint8Array,
   hide: () => hide,
   installLazyProp: () => installLazyProp,
-  isObject: () => isObject,
+  isObject: () => isObject2,
   isPlainObject: () => isPlainObject2,
   issue: () => issue,
   joinValues: () => joinValues,
@@ -15095,7 +15244,6 @@ __export(util_exports, {
   required: () => required,
   safeExtend: () => safeExtend,
   shallowClone: () => shallowClone,
-  sizeCaps: () => sizeCaps,
   slugify: () => slugify,
   stringifyPrimitive: () => stringifyPrimitive,
   toZod: () => toZod,
@@ -15293,7 +15441,7 @@ function slugify(input2) {
 }
 var captureStackTrace = "captureStackTrace" in Error ? Error.captureStackTrace : (..._args) => {
 };
-function isObject(data) {
+function isObject2(data) {
   return typeof data === "object" && data !== null && !Array.isArray(data);
 }
 var allowsEval = /* @__PURE__ */ cached(() => {
@@ -15312,7 +15460,7 @@ var allowsEval = /* @__PURE__ */ cached(() => {
   }
 });
 function isPlainObject2(o) {
-  if (isObject(o) === false)
+  if (isObject2(o) === false)
     return false;
   const ctor = o.constructor;
   if (ctor === void 0)
@@ -15320,7 +15468,7 @@ function isPlainObject2(o) {
   if (typeof ctor !== "function")
     return true;
   const prot = ctor.prototype;
-  if (isObject(prot) === false)
+  if (isObject2(prot) === false)
     return false;
   if (Object.prototype.hasOwnProperty.call(prot, "isPrototypeOf") === false) {
     return false;
@@ -15615,18 +15763,6 @@ function prefixIssues(path4, issues) {
 function unwrapMessage(message) {
   return typeof message === "string" ? message : message?.message;
 }
-function sizeCaps(defChecks) {
-  const caps = [];
-  for (const ch of defChecks ?? []) {
-    const d = ch._zod.def;
-    if (!/_(length|size)$|_equals$/.test(d.check))
-      break;
-    const max = d.maximum ?? d.length ?? d.size;
-    if (max >= 0)
-      caps.push([max, ch]);
-  }
-  return caps;
-}
 function attachSchema(issues, start, inst) {
   var _a3;
   for (let i = start; i < issues.length; i++) {
@@ -15880,7 +16016,7 @@ function constantCatch(value) {
   return fn;
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/core.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/core.js
 var _a;
 var NEVER = /* @__PURE__ */ Object.freeze({
   status: "aborted"
@@ -16002,7 +16138,7 @@ function config(newConfig) {
   return globalConfig;
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/errors.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/errors.js
 function _getMessage() {
   const internals = this._zod;
   internals.message ?? (internals.message = JSON.stringify(internals.def, jsonStringifyReplacer, 2));
@@ -16194,7 +16330,7 @@ function prettifyError(error62) {
   return lines.join("\n");
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/parse.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/parse.js
 function finalizeParams(callee, params) {
   return { callee: params?.callee ?? callee, Err: params?.Err };
 }
@@ -16354,7 +16490,7 @@ var _safeDecodeAsync = (_Err) => async (schema, value, _ctx) => {
 };
 var safeDecodeAsync = /* @__PURE__ */ _safeDecodeAsync($ZodRealError);
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/regexes.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/regexes.js
 var regexes_exports = {};
 __export(regexes_exports, {
   anyString: () => anyString,
@@ -16526,7 +16662,7 @@ var sha512_hex = /^[0-9a-fA-F]{128}$/;
 var sha512_base64 = /* @__PURE__ */ fixedBase64(86, "==");
 var sha512_base64url = /* @__PURE__ */ fixedBase64url(86);
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/checks.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/checks.js
 var $ZodCheck = /* @__PURE__ */ $constructor("$ZodCheck", (inst, def) => {
   var _a3;
   inst._zod ?? (inst._zod = {});
@@ -17002,7 +17138,7 @@ var $ZodCheckOverwrite = /* @__PURE__ */ $constructor("$ZodCheckOverwrite", (ins
   };
 });
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/doc.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/doc.js
 var Doc = class {
   constructor(args = [], closed = {}) {
     this.content = [];
@@ -17043,14 +17179,14 @@ ${content2.join("\n")}
   }
 };
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/versions.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/versions.js
 var version = {
   major: 4,
   minor: 6,
-  patch: 7
+  patch: 5
 };
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/schemas.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/schemas.js
 var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
   var _a3;
   inst ?? (inst = {});
@@ -17803,31 +17939,6 @@ var $ZodDate = /* @__PURE__ */ $constructor("$ZodDate", (inst, def) => {
     return payload;
   };
 });
-function capSize(inst, size) {
-  const caps = sizeCaps(inst._zod.def.checks);
-  if (!caps.length)
-    return;
-  const cap = Math.min(...caps.map((c) => c[0]));
-  const parse5 = inst._zod.parse;
-  inst._zod.parse = (payload, ctx) => {
-    const n = size(payload.value);
-    if (n > cap && !ctx?.skipChecks && ctx?.direction !== "backward") {
-      for (const [max, ch] of sizeCaps(inst._zod.def.checks)) {
-        if (n > max && ch._zod.def.when(payload)) {
-          const start = payload.issues.length;
-          ch._zod.check(payload);
-          payload.issues[start].continue = false;
-          attachSchema(payload.issues, start, inst);
-          return payload;
-        }
-      }
-    }
-    return parse5(payload, ctx);
-  };
-}
-var arraySize = (input2) => Array.isArray(input2) ? input2.length : -1;
-var mapSize = (input2) => input2 instanceof Map ? input2.size : -1;
-var setSize = (input2) => input2 instanceof Set ? input2.size : -1;
 function handleArrayResult(result, final, index) {
   if (result.issues.length) {
     final.issues.push(...prefixIssues(index, result.issues));
@@ -17871,7 +17982,6 @@ var $ZodArray = /* @__PURE__ */ $constructor("$ZodArray", (inst, def) => {
     }
     return payload;
   };
-  capSize(inst, arraySize);
 });
 function handlePropertyResult(result, final, key, input2, optin, optout) {
   const isPresent = key in input2;
@@ -18006,7 +18116,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
     }
     return propValues;
   });
-  const isObject2 = isObject;
+  const isObject3 = isObject2;
   const catchall = def.catchall;
   let value;
   const memo2 = globalConfig.memoizer;
@@ -18014,7 +18124,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input2 = payload.value;
-    if (!isObject2(input2)) {
+    if (!isObject3(input2)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -18150,7 +18260,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
     return doc.compile();
   };
   let fastpass;
-  const isObject2 = isObject;
+  const isObject3 = isObject2;
   const jit = !globalConfig.jitless;
   const allowsEval2 = allowsEval;
   const fastEnabled = jit && allowsEval2.value;
@@ -18159,7 +18269,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
   inst._zod.parse = (payload, ctx) => {
     value ?? (value = _normalized.value);
     const input2 = payload.value;
-    if (!isObject2(input2)) {
+    if (!isObject3(input2)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -18367,7 +18477,7 @@ var $ZodDiscriminatedUnion = /* @__PURE__ */ $constructor("$ZodDiscriminatedUnio
   const disc = cached(() => discriminatorMap(def));
   inst._zod.parse = (payload, ctx) => {
     const input2 = payload.value;
-    if (!isObject(input2)) {
+    if (!isObject2(input2)) {
       payload.issues.push({
         code: "invalid_type",
         expected: "object",
@@ -18828,7 +18938,6 @@ var $ZodMap = /* @__PURE__ */ $constructor("$ZodMap", (inst, def) => {
       return Promise.all(proms).then(() => payload);
     return payload;
   };
-  capSize(inst, mapSize);
 });
 function handleMapResult(keyResult, valueResult, final, key, input2, inst, ctx) {
   if (keyResult.issues.length) {
@@ -18895,7 +19004,6 @@ var $ZodSet = /* @__PURE__ */ $constructor("$ZodSet", (inst, def) => {
       return Promise.all(proms).then(() => payload);
     return payload;
   };
-  capSize(inst, setSize);
 });
 function handleSetResult(result, final) {
   if (result.issues.length) {
@@ -19492,7 +19600,7 @@ function handleRefineResult(result, payload, input2, inst) {
   }
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/memoizer.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/memoizer.js
 var $ZodCyclicError = class extends Error {
   constructor() {
     super(`Cannot parse a reference cycle that closes through a transform`);
@@ -19769,7 +19877,7 @@ function isBackEdge(ctx, value) {
   return backEdges !== void 0 && isRef(value) && backEdges.has(value);
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/index.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/index.js
 var locales_exports = {};
 __export(locales_exports, {
   ar: () => ar_default,
@@ -19837,7 +19945,7 @@ __export(locales_exports, {
   zhTW: () => zh_TW_default
 });
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ar.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/ar.js
 var error = () => {
   const Sizable = {
     string: { unit: "\u062D\u0631\u0641", verb: "\u0623\u0646 \u064A\u062D\u0648\u064A" },
@@ -19949,7 +20057,7 @@ function ar_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/az.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/az.js
 var error2 = () => {
   const Sizable = {
     string: { unit: "simvol", verb: "olmal\u0131d\u0131r" },
@@ -20060,7 +20168,7 @@ function az_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/be.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/be.js
 function getBelarusianPlural(count2, one, few, many) {
   const absCount = Math.abs(count2);
   const lastDigit = absCount % 10;
@@ -20229,7 +20337,7 @@ function be_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/bg.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/bg.js
 var error4 = () => {
   const Sizable = {
     string: { unit: "\u0441\u0438\u043C\u0432\u043E\u043B\u0430", verb: "\u0434\u0430 \u0441\u044A\u0434\u044A\u0440\u0436\u0430" },
@@ -20355,7 +20463,7 @@ function bg_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/bn.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/bn.js
 var error5 = () => {
   const Sizable = {
     string: { unit: "\u0985\u0995\u09CD\u09B7\u09B0", verb: "\u09A5\u09BE\u0995\u09A4\u09C7 \u09B9\u09AC\u09C7" },
@@ -20469,7 +20577,7 @@ function bn_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ca.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/ca.js
 var error6 = () => {
   const Sizable = {
     string: { unit: "car\xE0cters", verb: "contenir" },
@@ -20583,7 +20691,7 @@ function ca_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ckb.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/ckb.js
 var error7 = () => {
   const Sizable = {
     string: { unit: "\u067E\u06CC\u062A", verb: "\u0628\u06CE\u062A" },
@@ -20716,7 +20824,7 @@ function ckb_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/cs.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/cs.js
 var error8 = () => {
   const Sizable = {
     string: { unit: "znak\u016F", verb: "m\xEDt" },
@@ -20833,7 +20941,7 @@ function cs_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/da.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/da.js
 var error9 = () => {
   const Sizable = {
     string: { unit: "tegn", verb: "havde" },
@@ -20954,7 +21062,7 @@ function da_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/de.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/de.js
 var error10 = () => {
   const Sizable = {
     string: { unit: "Zeichen", verb: "zu haben" },
@@ -21068,7 +21176,7 @@ function de_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/el.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/el.js
 var error11 = () => {
   const Sizable = {
     string: { unit: "\u03C7\u03B1\u03C1\u03B1\u03BA\u03C4\u03AE\u03C1\u03B5\u03C2", verb: "\u03BD\u03B1 \u03AD\u03C7\u03B5\u03B9" },
@@ -21181,7 +21289,7 @@ function el_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/en.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/en.js
 var error12 = () => {
   const Sizable = {
     string: { unit: "characters", verb: "to have" },
@@ -21306,7 +21414,7 @@ function en_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/eo.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/eo.js
 var error13 = () => {
   const Sizable = {
     string: { unit: "karaktrojn", verb: "havi" },
@@ -21421,7 +21529,7 @@ function eo_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/es.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/es.js
 var error14 = () => {
   const Sizable = {
     string: { unit: "caracteres", verb: "tener" },
@@ -21558,7 +21666,7 @@ function es_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/fa.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/fa.js
 var error15 = () => {
   const Sizable = {
     string: { unit: "\u06A9\u0627\u0631\u0627\u06A9\u062A\u0631", verb: "\u062F\u0627\u0634\u062A\u0647 \u0628\u0627\u0634\u062F" },
@@ -21678,7 +21786,7 @@ function fa_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/fi.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/fi.js
 var error16 = () => {
   const Sizable = {
     string: { unit: "merkki\xE4", subject: "merkkijonon" },
@@ -21796,7 +21904,7 @@ function fi_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/fr.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/fr.js
 var error17 = () => {
   const Sizable = {
     string: { unit: "caract\xE8res", verb: "avoir" },
@@ -21926,7 +22034,7 @@ function fr_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/fr-CA.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/fr-CA.js
 var error18 = () => {
   const Sizable = {
     string: { unit: "caract\xE8res", verb: "avoir" },
@@ -22039,7 +22147,7 @@ function fr_CA_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/gu.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/gu.js
 var error19 = () => {
   const Sizable = {
     string: { unit: "\u0A85\u0A95\u0ACD\u0AB7\u0AB0", verb: "\u0AB9\u0ACB\u0AB5\u0ABE \u0A9C\u0ACB\u0A88\u0A8F" },
@@ -22153,7 +22261,7 @@ function gu_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/he.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/he.js
 var error20 = () => {
   const TypeNames = {
     string: { label: "\u05DE\u05D7\u05E8\u05D5\u05D6\u05EA", gender: "f" },
@@ -22355,7 +22463,7 @@ function he_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/hi.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/hi.js
 var error21 = () => {
   const Sizable = {
     string: { unit: "\u0905\u0915\u094D\u0937\u0930", verb: "\u0930\u0916\u0928\u0947 \u0915\u0947 \u0932\u093F\u090F" },
@@ -22467,7 +22575,7 @@ function hi_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/hr.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/hr.js
 var error22 = () => {
   const Sizable = {
     string: { unit: "znakova", verb: "imati" },
@@ -22594,7 +22702,7 @@ function hr_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/hu.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/hu.js
 var error23 = () => {
   const Sizable = {
     string: { unit: "karakter", verb: "legyen" },
@@ -22708,7 +22816,7 @@ function hu_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/hy.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/hy.js
 function getArmenianPlural(count2, one, many) {
   return Math.abs(count2) === 1 ? one : many;
 }
@@ -22867,7 +22975,7 @@ function hy_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/id.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/id.js
 var error25 = () => {
   const Sizable = {
     string: { unit: "karakter", verb: "memiliki" },
@@ -22979,7 +23087,7 @@ function id_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/is.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/is.js
 var error26 = () => {
   const Sizable = {
     string: { unit: "stafi", verb: "a\xF0 hafa" },
@@ -23094,7 +23202,7 @@ function is_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/it.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/it.js
 var error27 = () => {
   const Sizable = {
     string: { unit: "caratteri", verb: "avere" },
@@ -23208,7 +23316,7 @@ function it_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ja.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/ja.js
 var error28 = () => {
   const Sizable = {
     string: { unit: "\u6587\u5B57", verb: "\u3067\u3042\u308B" },
@@ -23321,7 +23429,7 @@ function ja_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ka.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/ka.js
 var error29 = () => {
   const Sizable = {
     string: { unit: "\u10E1\u10D8\u10DB\u10D1\u10DD\u10DA\u10DD", verb: "\u10E3\u10DC\u10D3\u10D0 \u10E8\u10D4\u10D8\u10EA\u10D0\u10D5\u10D3\u10D4\u10E1" },
@@ -23439,7 +23547,7 @@ function ka_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/km.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/km.js
 var error30 = () => {
   const Sizable = {
     string: { unit: "\u178F\u17BD\u17A2\u1780\u17D2\u179F\u179A", verb: "\u1782\u17BD\u179A\u1798\u17B6\u1793" },
@@ -23555,12 +23663,12 @@ function km_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/kh.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/kh.js
 function kh_default() {
   return km_default();
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/kn.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/kn.js
 var error31 = () => {
   const Sizable = {
     string: { unit: "\u0C85\u0C95\u0CCD\u0CB7\u0CB0\u0C97\u0CB3\u0CC1", verb: "\u0CB9\u0CCA\u0C82\u0CA6\u0CB2\u0CC1" },
@@ -23676,7 +23784,7 @@ function kn_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ko.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/ko.js
 var error32 = () => {
   const Sizable = {
     string: { unit: "\uBB38\uC790", verb: "to have" },
@@ -23793,9 +23901,9 @@ function ko_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/lt.js
-var capitalizeFirstCharacter = (text) => {
-  return text.charAt(0).toUpperCase() + text.slice(1);
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/lt.js
+var capitalizeFirstCharacter = (text2) => {
+  return text2.charAt(0).toUpperCase() + text2.slice(1);
 };
 function getUnitTypeFromNumber(number4) {
   const abs = Math.abs(number4);
@@ -24001,7 +24109,7 @@ function lt_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/mk.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/mk.js
 var error34 = () => {
   const Sizable = {
     string: { unit: "\u0437\u043D\u0430\u0446\u0438", verb: "\u0434\u0430 \u0438\u043C\u0430\u0430\u0442" },
@@ -24116,7 +24224,7 @@ function mk_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ms.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/ms.js
 var error35 = () => {
   const Sizable = {
     string: { unit: "aksara", verb: "mempunyai" },
@@ -24229,7 +24337,7 @@ function ms_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ne.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/ne.js
 var error36 = () => {
   const Sizable = {
     string: { unit: "\u0905\u0915\u094D\u0937\u0930", verb: "\u0939\u0941\u0928\u0941\u092A\u0930\u094D\u091B" },
@@ -24341,7 +24449,7 @@ function ne_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/nl.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/nl.js
 var error37 = () => {
   const Sizable = {
     string: { unit: "tekens", verb: "heeft" },
@@ -24457,7 +24565,7 @@ function nl_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/nn.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/nn.js
 var error38 = () => {
   const Sizable = {
     string: { unit: "teikn", verb: "\xE5 ha" },
@@ -24571,7 +24679,7 @@ function nn_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/no.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/no.js
 var error39 = () => {
   const Sizable = {
     string: { unit: "tegn", verb: "\xE5 ha" },
@@ -24685,7 +24793,7 @@ function no_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ota.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/ota.js
 var error40 = () => {
   const Sizable = {
     string: { unit: "harf", verb: "olmal\u0131d\u0131r" },
@@ -24800,7 +24908,7 @@ function ota_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ps.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/ps.js
 var error41 = () => {
   const Sizable = {
     string: { unit: "\u062A\u0648\u06A9\u064A", verb: "\u0648\u0644\u0631\u064A" },
@@ -24920,7 +25028,7 @@ function ps_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/pl.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/pl.js
 var error42 = () => {
   const Sizable = {
     string: { unit: "znak\xF3w", verb: "mie\u0107" },
@@ -25035,7 +25143,7 @@ function pl_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/pt.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/pt.js
 var error43 = () => {
   const Sizable = {
     string: { unit: "caracteres" },
@@ -25179,7 +25287,7 @@ function pt_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/pt-BR.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/pt-BR.js
 var error44 = () => {
   const Sizable = {
     string: { unit: "caracteres" },
@@ -25324,7 +25432,7 @@ function pt_BR_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ro.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/ro.js
 var error45 = () => {
   const Sizable = {
     string: { unit: "caractere", verb: "s\u0103 aib\u0103" },
@@ -25447,7 +25555,7 @@ function ro_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ru.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/ru.js
 function getRussianPlural(count2, one, few, many) {
   const absCount = Math.abs(count2);
   const lastDigit = absCount % 10;
@@ -25616,7 +25724,7 @@ function ru_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/sk.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/sk.js
 var error47 = () => {
   const Sizable = {
     string: { unit: "znakov", verb: "ma\u0165" },
@@ -25733,7 +25841,7 @@ function sk_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/sl.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/sl.js
 var error48 = () => {
   const Sizable = {
     string: { unit: "znakov", verb: "imeti" },
@@ -25848,7 +25956,7 @@ function sl_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/sv.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/sv.js
 var error49 = () => {
   const Sizable = {
     string: { unit: "tecken", verb: "att ha" },
@@ -25964,7 +26072,7 @@ function sv_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ta.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/ta.js
 var error50 = () => {
   const Sizable = {
     string: { unit: "\u0B8E\u0BB4\u0BC1\u0BA4\u0BCD\u0BA4\u0BC1\u0B95\u0BCD\u0B95\u0BB3\u0BCD", verb: "\u0B95\u0BCA\u0BA3\u0BCD\u0B9F\u0BBF\u0BB0\u0BC1\u0B95\u0BCD\u0B95 \u0BB5\u0BC7\u0BA3\u0BCD\u0B9F\u0BC1\u0BAE\u0BCD" },
@@ -26080,7 +26188,7 @@ function ta_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/tg.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/tg.js
 var error51 = () => {
   const Sizable = {
     string: { unit: "\u0430\u043B\u043E\u043C\u0430\u0442", verb: "\u0434\u043E\u0448\u0442\u0430 \u0431\u043E\u0448\u0430\u0434" },
@@ -26197,7 +26305,7 @@ function tg_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/th.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/th.js
 var error52 = () => {
   const Sizable = {
     string: { unit: "\u0E15\u0E31\u0E27\u0E2D\u0E31\u0E01\u0E29\u0E23", verb: "\u0E04\u0E27\u0E23\u0E21\u0E35" },
@@ -26313,7 +26421,7 @@ function th_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/tk.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/tk.js
 var error53 = () => {
   const Sizable = {
     string: { unit: "simwol", verb: "bolmaly" },
@@ -26421,7 +26529,7 @@ function tk_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/tr.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/tr.js
 var error54 = () => {
   const Sizable = {
     string: { unit: "karakter", verb: "olmal\u0131" },
@@ -26532,7 +26640,7 @@ function tr_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/uk.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/uk.js
 var error55 = () => {
   const Sizable = {
     string: { unit: "\u0441\u0438\u043C\u0432\u043E\u043B\u0456\u0432", verb: "\u043C\u0430\u0442\u0438\u043C\u0435" },
@@ -26646,12 +26754,12 @@ function uk_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ua.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/ua.js
 function ua_default() {
   return uk_default();
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/ur.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/ur.js
 var error56 = () => {
   const Sizable = {
     string: { unit: "\u062D\u0631\u0648\u0641", verb: "\u06C1\u0648\u0646\u0627" },
@@ -26767,7 +26875,7 @@ function ur_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/uz.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/uz.js
 var error57 = () => {
   const Sizable = {
     string: { unit: "belgi", verb: "bo\u2018lishi kerak" },
@@ -26881,7 +26989,7 @@ function uz_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/vi.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/vi.js
 var error58 = () => {
   const Sizable = {
     string: { unit: "k\xFD t\u1EF1", verb: "c\xF3" },
@@ -26995,7 +27103,7 @@ function vi_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/zh-CN.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/zh-CN.js
 var error59 = () => {
   const Sizable = {
     string: { unit: "\u5B57\u7B26", verb: "\u5305\u542B" },
@@ -27110,7 +27218,7 @@ function zh_CN_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/zh-TW.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/zh-TW.js
 var error60 = () => {
   const Sizable = {
     string: { unit: "\u5B57\u5143", verb: "\u64C1\u6709" },
@@ -27223,7 +27331,7 @@ function zh_TW_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/yo.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/locales/yo.js
 var error61 = () => {
   const Sizable = {
     string: { unit: "\xE0mi", verb: "n\xED" },
@@ -27336,7 +27444,7 @@ function yo_default() {
   };
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/registries.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/registries.js
 var _a2;
 var $output = /* @__PURE__ */ Symbol("ZodOutput");
 var $input = /* @__PURE__ */ Symbol("ZodInput");
@@ -27386,7 +27494,7 @@ function registry() {
 (_a2 = globalThis).__zod_globalRegistry ?? (_a2.__zod_globalRegistry = registry());
 var globalRegistry = globalThis.__zod_globalRegistry;
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/compile.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/compile.js
 var INVALID = /* @__PURE__ */ Symbol.for("zod.compile.invalid");
 var FALLBACK_FLAG = /* @__PURE__ */ Symbol.for("zod.compile.fallback");
 var ZodCompileAsyncError = class extends Error {
@@ -28426,15 +28534,9 @@ function generateNullableCheck(doc, ctx, schema, accessor, buildsValue = true) {
   doc.write(`}`);
   return outputVar;
 }
-function generateSizeGate(doc, schema, size) {
-  for (const [max, check3] of sizeCaps(schema._zod.def.checks)) {
-    doc.write(`if (${size} > ${numericOperand(max, check3._zod.def.check)}) return INVALID;`);
-  }
-}
 function generateArrayCheck(doc, ctx, schema, accessor, buildsValue = true) {
   const def = schema._zod.def;
   doc.write(`if (!Array.isArray(${accessor})) return INVALID;`);
-  generateSizeGate(doc, schema, `${accessor}.length`);
   const outputVar = buildsValue ? newVar(ctx) : null;
   const iVar = newVar(ctx);
   const elemVar = newVar(ctx);
@@ -28834,7 +28936,6 @@ function literalPropertyKey(ctx, key) {
 function generateMapCheck(doc, ctx, schema, accessor) {
   const def = schema._zod.def;
   doc.write(`if (!(${accessor} instanceof Map)) return INVALID;`);
-  generateSizeGate(doc, schema, `${accessor}.size`);
   const outputVar = newVar(ctx);
   const kVar = newVar(ctx);
   const valVar = newVar(ctx);
@@ -28851,7 +28952,6 @@ function generateMapCheck(doc, ctx, schema, accessor) {
 function generateSetCheck(doc, ctx, schema, accessor) {
   const def = schema._zod.def;
   doc.write(`if (!(${accessor} instanceof Set)) return INVALID;`);
-  generateSizeGate(doc, schema, `${accessor}.size`);
   const outputVar = newVar(ctx);
   const valVar = newVar(ctx);
   doc.write(`const ${outputVar} = new Set();`);
@@ -28996,7 +29096,7 @@ function generateTransformCheck(doc, ctx, schema, accessor) {
   return accessor;
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/api.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/api.js
 function snapshotChecks(def) {
   if (def.checks)
     def.checks = [...def.checks];
@@ -30055,7 +30155,7 @@ function _stringFormat(Class2, format, fnOrRegex, _params = {}) {
   return inst;
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/to-json-schema.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/to-json-schema.js
 function assignProps(target, ...sources) {
   for (const source of sources) {
     for (const key of Reflect.ownKeys(source)) {
@@ -30585,7 +30685,7 @@ var createStandardJSONSchemaMethod = (schema, io, processors = {}) => (params) =
   return finalize(ctx, schema);
 };
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/json-schema-processors.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/json-schema-processors.js
 var narrowMin = (agg, key, value) => {
   if (agg[key] === void 0 || value > agg[key])
     agg[key] = value;
@@ -30649,8 +30749,8 @@ var contributors = {
 function aggregateChecks(schema) {
   const agg = {};
   const def = schema._zod.def;
-  const list2 = schema._zod.traits.has("$ZodCheck") ? [schema, ...def.checks ?? []] : def.checks ?? [];
-  for (const ch of list2)
+  const list3 = schema._zod.traits.has("$ZodCheck") ? [schema, ...def.checks ?? []] : def.checks ?? [];
+  for (const ch of list3)
     contributors[ch._zod.def.check]?.(agg, ch._zod.def);
   const bag = schema._zod.bag;
   if (bag.minimum !== void 0)
@@ -31333,7 +31433,7 @@ function toJSONSchema(input2, params) {
   return finalize(ctx, input2);
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/json-schema-generator.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/json-schema-generator.js
 var JSONSchemaGenerator = class {
   /** @deprecated Access via ctx instead */
   get metadataRegistry() {
@@ -31411,10 +31511,10 @@ var JSONSchemaGenerator = class {
   }
 };
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/json-schema.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/json-schema.js
 var json_schema_exports = {};
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/schemas.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/classic/schemas.js
 var schemas_exports2 = {};
 __export(schemas_exports2, {
   ZodAny: () => ZodAny,
@@ -31595,7 +31695,7 @@ __export(schemas_exports2, {
   xor: () => xor
 });
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/checks.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/classic/checks.js
 var checks_exports2 = {};
 __export(checks_exports2, {
   endsWith: () => _endsWith,
@@ -31630,7 +31730,7 @@ __export(checks_exports2, {
   uppercase: () => _uppercase
 });
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/errors.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/classic/errors.js
 var _installedErrorProtos = /* @__PURE__ */ new WeakSet([Object.prototype, Error.prototype]);
 function _lazyMethod(proto, key, make) {
   Object.defineProperty(proto, key, {
@@ -31676,7 +31776,7 @@ var ZodRealError = /* @__PURE__ */ $constructor("ZodError", initializer2, void 0
   Parent: Error
 });
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/parse.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/classic/parse.js
 var parse4 = /* @__PURE__ */ _parse(ZodRealError);
 var parseAsync2 = /* @__PURE__ */ _parseAsync(ZodRealError);
 var safeParse2 = /* @__PURE__ */ _safeParse(ZodRealError);
@@ -31690,7 +31790,7 @@ var safeDecode3 = /* @__PURE__ */ _safeDecode(ZodRealError);
 var safeEncodeAsync2 = /* @__PURE__ */ _safeEncodeAsync(ZodRealError);
 var safeDecodeAsync2 = /* @__PURE__ */ _safeDecodeAsync(ZodRealError);
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/schemas.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/classic/schemas.js
 function _ensureDefaultLocale() {
   if (!globalConfig.localeError)
     config(en_default());
@@ -33155,7 +33255,7 @@ function preprocess(fn, schema) {
   });
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/compat.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/classic/compat.js
 var ZodIssueCode = {
   invalid_type: "invalid_type",
   too_big: "too_big",
@@ -33181,7 +33281,7 @@ var ZodFirstPartyTypeKind;
 /* @__PURE__ */ (function(ZodFirstPartyTypeKind2) {
 })(ZodFirstPartyTypeKind || (ZodFirstPartyTypeKind = {}));
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/iso.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/classic/iso.js
 var iso_exports = {};
 __export(iso_exports, {
   ZodISODate: () => ZodISODate,
@@ -33206,7 +33306,7 @@ function duration2(params) {
   return _isoDuration(ZodISODuration, params);
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/from-json-schema.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/classic/from-json-schema.js
 var z = {
   ...schemas_exports2,
   ...checks_exports2,
@@ -33939,7 +34039,7 @@ function fromJSONSchema(schema, params) {
   return convertSchema(normalized, ctx);
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/core/visit.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/core/visit.js
 var RESOLVING = /* @__PURE__ */ Symbol("z.visit/resolving");
 function visit(schema, fnOrHandlers) {
   const fn = typeof fnOrHandlers === "function" ? fnOrHandlers : (node2, rewritten) => {
@@ -34094,7 +34194,7 @@ function visit(schema, fnOrHandlers) {
   return run(schema);
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/deep-partial.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/classic/deep-partial.js
 function deepPartial(schema) {
   return visit(schema, {
     object: (s) => s.partial(),
@@ -34106,7 +34206,7 @@ function deepPartial(schema) {
   });
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/in-out.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/classic/in-out.js
 function withChecks(side, checks) {
   if (!checks?.length)
     return side;
@@ -34136,7 +34236,7 @@ function output(schema) {
   });
 }
 
-// node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/classic/coerce.js
+// ../../../../../node_modules/.pnpm/zod@4.6.5/node_modules/zod/v4/classic/coerce.js
 var coerce_exports = {};
 __export(coerce_exports, {
   bigint: () => bigint3,
@@ -34282,8 +34382,8 @@ function pickLocation(response) {
 function startsWith(body, bytes, at2 = 0) {
   return body.length >= at2 + bytes.length && bytes.every((byte, index) => body[at2 + index] === byte);
 }
-function ascii(text) {
-  return [...text].map((char) => char.charCodeAt(0));
+function ascii(text2) {
+  return [...text2].map((char) => char.charCodeAt(0));
 }
 var SVG_START = /^(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*(?:<!DOCTYPE[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*<svg[\s>/]/i;
 function sniffImage(body) {
@@ -34755,8 +34855,8 @@ function metaOf(entry) {
   const meta3 = parseJson(Buffer.from(entry.meta, "utf8"));
   return typeof meta3 === "object" && meta3 !== null && !Array.isArray(meta3) ? Object.fromEntries(Object.entries(meta3)) : {};
 }
-function normalize(text) {
-  return text.trim().replace(/\s+/g, " ").toLowerCase();
+function normalize(text2) {
+  return text2.trim().replace(/\s+/g, " ").toLowerCase();
 }
 function createWebLookups(isEnabled, isOnSync) {
   const cache = new WebCache(CACHE_BYTES);
@@ -35012,7 +35112,9 @@ var AGENT_INSTRUCTIONS = `# Inline UI
 This chat renders \`\`\`ui and \`\`\`app code blocks as live UI, and the user prefers them to markdown. Use them only in replies to the user, including after a task; never in progress notes, files, commits, PR text or tool input.
 Write each ui spec as a \`\`\`ui block in your reply, after the answer sentence. If a block has errors, you get one request to fix it after the turn. The render_ui tool is optional: it checks a spec before showing it, so use it when a spec loads files you have not checked; put the answer sentence in its answer field. \`\`\`app blocks stay in the reply.
 Write \`\`\`ui instead of a markdown table, a comparison of options, a plan (dated items on a Calendar, status or effort as Steps), a series of numbers (chart it), a list of changed files or commits (Changes(), Changes(sha), Commits(), PullRequest() read them from DSH), or pasted output: save it to $DSH_THREAD_STORAGE and Load it into its component (Inline UI for code work, above). For a calculation (how much, what if), make the user's numbers sliders and a list of items with amounts an EditableTable, and compute the result live. To let the user pick, give buttons; to ask more than one question, one Form; never a question tool or a numbered list. When you explain how something works (a flow, a request path, a lifecycle), put it in a \`\`\`ui block, even when asked to be brief: a Diagram of the flow, the steps as Steps({title, detail}) instead of a numbered list in prose, and Snippets of the key lines; file:line references go in the step details. When the user asks to see code or where something is, answer with a Snippet of those lines; to see an image file, an Image. The user never sees what your tools read: a file or image you opened is not on their screen, and pasted code drifts. Open the reply with one plain sentence that gives the answer (previews show only text); the UI carries the rest, so never restate it.
-Match the content: a trip, places or a route \u2192 a Map of the stops, beside any day-by-day plan; a physical thing with parts \u2192 Hotspots on its image; a worked solution \u2192 Walkthrough; products or places \u2192 Entity cards in a Grid, the pages you read \u2192 Sources; activity per day \u2192 CalendarHeatmap; shares of a whole \u2192 SegmentedBar; a funnel \u2192 Chart("funnel"); colours \u2192 Swatches; picture options \u2192 OptionCards. Give a Diagram's key nodes details (text or a Snippet) so a click explains them. When the next steps are questions, end with FollowUps.
+Match the content: a trip, places or a route \u2192 a Map of the stops, beside any day-by-day plan; a physical thing with parts \u2192 Hotspots on its image; a worked solution \u2192 Walkthrough; products or places \u2192 Entity cards in a Grid, the pages you read \u2192 Sources; activity per day \u2192 CalendarHeatmap; shares of a whole \u2192 SegmentedBar; a funnel \u2192 Chart("funnel"); colours \u2192 Swatches; picture options \u2192 OptionCards. Give a Diagram's key nodes details (text or a Snippet) so a click explains them. When the next step is one tap among alternatives, end with FollowUps; when the reader should choose several items (a summary \u2192 next actions), use a Checklist + Form/Button picker instead.
+To let the user choose, make the option row itself the control: Choice for a few short single-select options, Radio for described single-select, Checklist for multi-select (its state starts as []), OptionCards for picture cards. Never write an option-description table or a paragraph and then a separate list of option names to tick \u2014 put each description in the same option object: Checklist($picked, [{value, label, detail, meta?, recommended?, disabled?, reason?}], max: 3). The whole checklist row toggles the option, so no cross-referencing columns. Use a single Form([...], submit: "\u2026") around Checklist fields to send all picks in one message. Add \`required: true\` or \`min: N\` to a Checklist when a pick is mandatory \u2014 the Form then shows Answered X / Y, a progress bar, and blocks submit until enough are picked. For conditional fields use When($plan == "Pro", [...]) instead of describing both branches; for a self-contained HTML mini tool inside a Card use Visual(html, title?, height?) (same no-network sandbox as \`\`\`app). Do not leave a step-by-step process as bare text: put the stages in Steps, the plan in Plan, the state in Status/Progress, the checklist in Checklist.
+Heavy engines load on demand: use EChart(option, height?, title?) for a full ECharts option (tooltip, dataZoom, visualMap, gradients) when Chart is not enough, and keep Chart for small static charts. Use Mermaid(code, title?) for class / state / ER / gantt / pie and other Mermaid diagrams; use Diagram for simple flowcharts/sequence with clickable details. Use Scene3D(meshes, title?, height?) for three.js primitives ({shape: box|sphere|cone|cylinder|torus, color?, position?, rotation?, scale?, size?}). Use Math(tex, display?) for a KaTeX formula; inside a DSL string, double each LaTeX backslash, e.g. Math("\\\\frac{a}{b}", display: true). Prefer the light Chart/Diagram for ordinary simple cases.
 Wrap each UI in one Card. Examples:
 \`\`\`ui
 $seats = 10
@@ -35059,6 +35161,16 @@ Card("A few questions first", [Form([
   Checklist($channels, ["Email", "Push"], label: "Which channels?"),
   TextArea($notes, label: "Anything else?")
 ], submit: "Send answers")])
+\`\`\`
+\`\`\`ui
+$picked = ["tests"]
+Card("\u603B\u7ED3\uFF1A\u63A5\u4E0B\u6765\u5148\u505A\u54EA\u4E9B\uFF1F", [Form([
+  Checklist($picked, [
+    {value: "tests", label: "\u8865\u56DE\u5F52\u6D4B\u8BD5", detail: "\u8986\u76D6\u591A\u9009\u3001\u4E0A\u9650\u4E0E\u7981\u7528\u72B6\u6001", meta: "P0", recommended: true},
+    {value: "docs", label: "\u66F4\u65B0\u6307\u4EE4\u6587\u6863", detail: "\u5199\u5165\u603B\u7ED3\u591A\u9009\u7684\u63A8\u8350\u5199\u6CD5", meta: "P1"},
+    {value: "legacy", label: "\u91CD\u6784\u65E7\u793A\u4F8B", detail: "\u4FDD\u7559\u5B57\u7B26\u4E32\u9009\u9879\u7684\u5411\u540E\u517C\u5BB9", disabled: true, reason: "\u672C\u8F6E\u4E0D\u505A"}
+  ], label: "\u53EF\u591A\u9009\uFF0C\u6574\u884C\u90FD\u80FD\u70B9", max: 3)
+], submit: "\u6309\u6240\u9009\u5F00\u59CB")])
 \`\`\`
 Before you send a reply: any markdown table, pasted output or list of findings in it becomes \`\`\`ui.`;
 var WEB_LOOKUPS_OFF = "Web lookups are off in this plugin's settings: ImageSearch, Map, Gallery {query} and https images won't load; use workspace files.";
@@ -35359,9 +35471,9 @@ function extractTextFromEvents(events) {
     const msg = ev.data?.message;
     if (!msg) continue;
     const blocks2 = Array.isArray(msg.content) ? msg.content : [];
-    const text = blocks2.filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n").trim();
+    const text2 = blocks2.filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text).join("\n").trim();
     return {
-      text: text || null,
+      text: text2 || null,
       provider: typeof msg.source?.provider === "string" ? msg.source.provider : null,
       model: typeof msg.source?.model === "string" ? msg.source.model : null
     };
@@ -35811,8 +35923,8 @@ function buildRpcHandlers(server) {
     },
     {
       def: renderMarkdownRpc,
-      handle: ({ agentId, text }) => renderReplyMarkdown(
-        text,
+      handle: ({ agentId, text: text2 }) => renderReplyMarkdown(
+        text2,
         (request) => loadAgentFile(bridge, agentId, request.path, request),
         async (query) => {
           const res = await lookups.search(query);
@@ -35982,10 +36094,10 @@ async function readJsonBody(req) {
     }
     chunks.push(buf);
   }
-  const text = Buffer.concat(chunks).toString("utf8").trim();
-  if (!text) return { ok: false, status: 400, error: "Empty request body." };
+  const text2 = Buffer.concat(chunks).toString("utf8").trim();
+  if (!text2) return { ok: false, status: 400, error: "Empty request body." };
   try {
-    return { ok: true, value: JSON.parse(text) };
+    return { ok: true, value: JSON.parse(text2) };
   } catch {
     return { ok: false, status: 400, error: "Invalid JSON request body." };
   }
@@ -36210,6 +36322,21 @@ function apply(ctx, config2) {
   } catch {
   }
   const repairedKeys = /* @__PURE__ */ new Set();
+  const repairedSameTurn = /* @__PURE__ */ new Set();
+  const repairPromptFor = async (sessionId, events) => {
+    if (!Array.isArray(events) || events.length === 0) return null;
+    const { key, messages } = collectAssistantReply(events);
+    if (!key || messages.length === 0) return null;
+    const hasClosedUiBlock = messages.some(
+      (msg) => findFences(msg.split("\n")).filter((f) => f.language === "ui" && f.closed).length > 0
+    );
+    if (!hasClosedUiBlock) return null;
+    const prompt = await repairRequest(
+      messages,
+      (request) => loadAgentFile(bridge, sessionId, request.path, request)
+    );
+    return prompt ? { key, prompt } : null;
+  };
   try {
     anyCtx.inject(["sessions", "agents"], (scope) => {
       latestAgentsSvc = scope.agents;
@@ -36221,37 +36348,50 @@ function apply(ctx, config2) {
           if (event?.type !== "turn/end") return;
           if (event?.data?.reason?.kind !== "completed") return;
           if (!session?.id || session?.header?.parentSession) return;
-          const events = session.snapshotEvents?.();
-          if (!Array.isArray(events) || events.length === 0) return;
-          const { key, messages } = collectAssistantReply(events);
-          if (!key || messages.length === 0) return;
-          const dedupeKey = `${session.id}:${key}`;
+          const found = await repairPromptFor(session.id, session.snapshotEvents?.());
+          if (!found) return;
+          const dedupeKey = `${session.id}:${found.key}`;
           if (repairedKeys.has(dedupeKey)) return;
-          const hasClosedUiBlock = messages.some(
-            (msg) => findFences(msg.split("\n")).filter((f) => f.language === "ui" && f.closed).length > 0
-          );
-          if (!hasClosedUiBlock) {
-            return;
-          }
-          const prompt = await repairRequest(
-            messages,
-            (request) => loadAgentFile(bridge, session.id, request.path, request)
-          );
-          if (!prompt) return;
           rememberKeyBounded(repairedKeys, dedupeKey, MAX_REPAIRED_KEYS);
           const agent2 = scope.agents?.get?.(session.id);
           if (!agent2 || typeof agent2.followup !== "function") return;
           await agent2.followup({
             id: randomUUID(),
             role: "user",
-            content: [{ type: "text", text: prompt }],
+            content: [{ type: "text", text: found.prompt }],
             source: { kind: "user" }
           });
+        }
+      );
+      const disposeStopping = scope.on?.(
+        "agent/turn-stopping",
+        async (payload) => {
+          const settings = store.read();
+          if (!settings.autoInstructions || !settings.autoRepair) return;
+          const agent2 = payload?.agent;
+          const session = agent2?.session;
+          if (!agent2 || !session?.id || session?.header?.parentSession) return;
+          if (payload?.signal?.aborted) return;
+          const found = await repairPromptFor(session.id, session.snapshotEvents?.());
+          if (!found) return;
+          const turnKey = `${session.id}:${payload?.turn ?? "?"}:${found.key}`;
+          if (repairedSameTurn.has(turnKey)) return;
+          rememberKeyBounded(repairedSameTurn, turnKey, MAX_REPAIRED_KEYS);
+          try {
+            agent2.steer?.({
+              id: randomUUID(),
+              role: "user",
+              content: [{ type: "text", text: found.prompt }],
+              source: { kind: "user" }
+            });
+          } catch {
+          }
         }
       );
       return () => {
         if (latestAgentsSvc === scope.agents) latestAgentsSvc = void 0;
         if (typeof disposeListener === "function") disposeListener();
+        if (typeof disposeStopping === "function") disposeStopping();
       };
     });
   } catch {
@@ -36266,7 +36406,7 @@ function apply(ctx, config2) {
           const s = store.read();
           const instructions = buildFullInstructions(s.webLookups, parseFolders(s.extraFolders));
           const extraPrompt = typeof invocation?.rawInput === "string" ? invocation.rawInput.trim() : "";
-          const text = extraPrompt ? `${GENUI_MARKER}
+          const text2 = extraPrompt ? `${GENUI_MARKER}
 
 ${instructions}
 
@@ -36281,7 +36421,7 @@ Reply briefly to confirm you are ready to answer with \`\`\`ui blocks.`;
           await invocation.agent.followup({
             id: randomUUID(),
             role: "user",
-            content: [{ type: "text", text }],
+            content: [{ type: "text", text: text2 }],
             source: { kind: "user" }
           });
           return {

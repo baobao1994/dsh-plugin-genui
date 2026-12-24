@@ -1,0 +1,4 @@
+Card("Mermaid：状态图", [
+  Text("真实 Mermaid 引擎适合状态图、类图、ER、甘特图、饼图等；流程图/时序图仍可用 Diagram（可带 details）。"),
+  Mermaid("stateDiagram-v2\n  [*] --> Draft\n  Draft --> InReview: 提交\n  InReview --> Draft: 退回\n  InReview --> Published: 通过\n  Published --> [*]", title: "发布流程")
+])

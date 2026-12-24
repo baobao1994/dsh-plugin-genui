@@ -45,6 +45,7 @@ import {
   Waterfall,
 } from "./components/dev";
 import { Diagram } from "./components/diagram";
+import { EChart, MathBlock, Mermaid, Scene3D } from "./components/heavy";
 import {
   Button,
   ButtonGroup,
@@ -67,8 +68,9 @@ import {
   Toggle,
 } from "./components/inputs";
 import { Other } from "./components/feedback";
-import { Card, Carousel, Details, Divider, Grid, Row, Stack, Tabs } from "./components/layout";
+import { Card, Carousel, Details, Divider, Grid, Row, Stack, Tabs, When } from "./components/layout";
 import { Gallery, Hotspots, ImageSearch, MapView } from "./components/media";
+import { Visual } from "./components/visual";
 import {
   Acceptance,
   Changes,
@@ -102,7 +104,9 @@ export const RENDERERS = {
   Tabs,
   Details,
   Divider,
+  When,
   Text,
+  Math: MathBlock,
   Callout,
   Draft,
   Metric,
@@ -113,6 +117,7 @@ export const RENDERERS = {
   File,
   Table,
   Chart,
+  EChart,
   Sparkline,
   Progress,
   Steps,
@@ -122,6 +127,7 @@ export const RENDERERS = {
   Snippet,
   Diff,
   Diagram,
+  Mermaid,
   Slider,
   Stepper,
   Toggle,
@@ -148,6 +154,8 @@ export const RENDERERS = {
   Entity,
   Sources,
   Hotspots,
+  Visual,
+  Scene3D,
   Walkthrough,
   List,
   Calendar,

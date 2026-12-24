@@ -1,0 +1,12 @@
+$picked = ["tests", "docs"]
+Card("总结：接下来先做哪些？", [
+  Text("这一轮排查完了。下面每行自带说明，点整行就能勾选，说明不用再和另一列选项对号入座。"),
+  Form([
+    Checklist($picked, [
+      {value: "tests", label: "补回归测试", detail: "覆盖多选、上限与禁用状态", meta: "P0", icon: "Beaker", recommended: true},
+      {value: "docs", label: "更新指令文档", detail: "写入「总结多选」的推荐写法", meta: "P1", icon: "FileText"},
+      {value: "record", label: "录一段演示", detail: "勾选几项后一键发回对话", meta: "P2", icon: "Play"},
+      {value: "legacy", label: "重构旧示例", detail: "保留字符串选项的向后兼容", disabled: true, reason: "本轮不做，已有测试兜底"}
+    ], label: "至少选 2 项 · 最多 3 项", max: 3, min: 2)
+  ], submit: "按所选开始")
+])

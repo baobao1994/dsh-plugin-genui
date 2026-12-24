@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>07 mermaid</title>
+<link rel="stylesheet" href="../poster.css">
+<style>
+  .p7 .title { font-size: 36px; letter-spacing: -1.1px; margin-top: 15px; }
+  .p7 .title em { font-style: normal; color: var(--green); }
+  .p7 .shotrow { position: relative; margin-top: 28px; }
+  .p7 .pin { top: -12px; right: 8px; }
+  .p7 .facts { display: flex; gap: 8px; margin-top: 15px; }
+  .p7 .fact {
+    flex: 1;
+    border: 1px solid rgba(20, 22, 21, 0.08);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.72);
+    padding: 8px 10px 9px;
+  }
+  .p7 .fact b { display: block; color: #1B6A43; font-size: 11.5px; font-weight: 800; margin-bottom: 2px; }
+  .p7 .fact span { display: block; color: #6B7670; font-size: 9.5px; font-weight: 500; white-space: nowrap; }
+  .p7 .closing {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #65726B;
+  }
+  .p7 .closing b { color: var(--green); }
+</style>
+</head>
+<body>
+<div class="page p7">
+
+  <!-- 右上角账号角标（与左侧 tag 同一行；头像由 CSS 裁圆） -->
+  <div class="poster-brand" aria-label="牛马集结">
+    <img class="avatar" src="../assets/niuma-avatar.png" alt="牛马集结头像">
+    <span class="name">牛马集结</span>
+  </div>
+  <div class="tag"><i class="dot"></i>本轮新组件 · Mermaid 13</div>
+  <h1 class="title">流程图 / 状态图，<br>这回是<em>「真 Mermaid」</em></h1>
+  <p class="sub" style="margin-top:9px">stateDiagram-v2 · classDiagram · ER · gantt · pie 都行</p>
+
+  <div class="shotrow">
+    <div class="shot">
+      <div class="winbar"><i></i><i></i><i></i><span class="addr">DSH · Gen-UI Gallery · Mermaid</span></div>
+      <img src="../../../docs/screenshots/mermaid-state-diagram.png" alt="Mermaid 状态图示例">
+    </div>
+    <span class="pin"><b>1</b>strict 安全级别</span>
+  </div>
+
+  <div class="facts">
+    <div class="fact"><b>自动补头</b><span>漏写 flowchart TD 也不怕</span></div>
+    <div class="fact"><b>串行队列</b><span>并发渲染不抢全局配置</span></div>
+    <div class="fact"><b>失败可读</b><span>显示错误 + 源码</span></div>
+  </div>
+
+  <div class="closing"><span class="st st--go"><i></i>按需加载</span><span>Mermaid 引擎在第一次用到时才 import</span></div>
+
+  <div class="pager">
+    <span class="brand"><i></i>生成式交互 UI 笔记</span>
+    <span class="idx"><b>07</b> / 12</span>
+  </div>
+</div>
+</body>
+</html>
