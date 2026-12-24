@@ -181,3 +181,16 @@ SVG 容器上加 `textAlign: "center"`（保留 `overflowX: "auto"`），图会�
 `top 41 / right 36`（与左侧 tag 同行）、36px 头像、14px/800 名称、深色主题换浅字。
 12 张页面都插入同一 `.poster-brand` 结构并全部重渲染；不包含截图里的
 「全球 AI 应用 · 十一月」副标。
+
+### 5.5 小红书合规备用版（12-gallery）
+
+用户反馈 `12-gallery` 含安装命令 / 包名 / slash 入口，发小红书会被判「违规引流」。
+另写 `posters/src/pages/p12-gallery-xiaohongshu.html` 并出
+`posters/12-gallery-xiaohongshu.png`（1080×1440，仍 `12 / 12`）：
+
+- 去掉 `dsh plugin ... add ...`、`/genui-gallery`、`/genui-demo`、仓库署名与「DSH」字样；
+- 改为 **10 个分组 + 组件数量** 总览（布局 9 / 内容 13 / 媒体 6 / 数据 17 / 输入 19 /
+  小组件 4 / 项目 6 / 开发 9 / 管理 7 / 证据 4）+ 三条 takeaway + 功能 chips；
+- 保留 94 / 185 / 194 指标卡、右上角「牛马集结」角标与 `12 / 12` 页码。
+
+发小红书时第 12 张改用 `12-gallery-xiaohongshu.png`；原版留给其它平台。
