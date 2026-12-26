@@ -32,7 +32,10 @@ import { ErrorLine, RenderNode } from "../node-renderer";
 import { InTableContext, propsKey, toneColor, usePersistedState, useUiRuntime } from "../runtime";
 import { hasOwnNumber } from "../../shared/logic/reply";
 import { COL_MIN, columnWeights, columnWidths } from "../../shared/logic/table-widths";
+import { highlightCode } from "../../shared/logic/highlight";
+import { languageOf } from "../../shared/core/data";
 import { useItemFeedback } from "./feedback";
+import { HighlightedCode, HighlightedLine, useSyntaxPalette } from "./syntax";
 
 export function Table({ props }: { props: Props }) {
   const { theme, compact } = useUiRuntime();
@@ -852,27 +855,11 @@ export function Tree({ props }: { props: Props }) {
   );
 }
 
-const PROSE_LANGUAGES = new Set(["markdown", "md", "text", "txt"]);
-
 export function Code({ props }: { props: Props }) {
   const { theme } = useUiRuntime();
   const toast = useToast();
   const code = text(props.code);
   const language = optionalText(props.language);
-  const wrap = language !== null && PROSE_LANGUAGES.has(language.toLowerCase());
-  const codeText = (
-    <Text
-      selectable
-      style={{
-        color: theme.colors.foreground,
-        fontFamily: "monospace",
-        fontSize: 12,
-        lineHeight: 18,
-      }}
-    >
-      {code}
-    </Text>
-  );
 
   return (
     <View
@@ -909,13 +896,9 @@ export function Code({ props }: { props: Props }) {
           <Icon name="Copy" size={13} color={theme.colors.foregroundMuted} />
         </Pressable>
       </View>
-      {wrap ? (
-        <View style={{ padding: 10 }}>{codeText}</View>
-      ) : (
-        <ScrollView horizontal>
-          <View style={{ padding: 10 }}>{codeText}</View>
-        </ScrollView>
-      )}
+      <View style={{ padding: 10 }}>
+        <HighlightedCode code={code} language={language} theme={theme} />
+      </View>
     </View>
   );
 }
@@ -925,7 +908,9 @@ export function Snippet({ props }: { props: Props }) {
   const filePath = text(props.path);
   const from = finiteNumber(props.from) ?? 1;
   const code = text(props.code);
-  const lines = code.split("\n");
+  const language = optionalText(props.language) ?? languageOf(filePath);
+  const lines = useMemo(() => highlightCode(code, language), [code, language]);
+  const palette = useSyntaxPalette(theme);
 
   return (
     <View
@@ -955,35 +940,26 @@ export function Snippet({ props }: { props: Props }) {
           {filePath}:{Math.round(from)}
         </Text>
       </Pressable>
-      <ScrollView horizontal>
-        <View style={{ padding: 10, gap: 1 }}>
-          {lines.map((line, idx) => (
-            <View key={idx} style={{ flexDirection: "row", gap: 10 }}>
-              <Text
-                style={{
-                  width: 34,
-                  textAlign: "right",
-                  color: theme.colors.foregroundMuted,
-                  fontFamily: "monospace",
-                  fontSize: 11.5,
-                }}
-              >
-                {Math.round(from) + idx}
-              </Text>
-              <Text
-                selectable
-                style={{
-                  color: theme.colors.foreground,
-                  fontFamily: "monospace",
-                  fontSize: 12,
-                }}
-              >
-                {line}
-              </Text>
-            </View>
-          ))}
-        </View>
-      </ScrollView>
+      <View style={{ padding: 10, gap: 1 }}>
+        {lines.map((line, idx) => (
+          <View key={idx} style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
+            <Text
+              style={{
+                width: 34,
+                flexShrink: 0,
+                textAlign: "right",
+                color: theme.colors.foregroundMuted,
+                fontFamily: "monospace",
+                fontSize: 11.5,
+                lineHeight: 18,
+              }}
+            >
+              {Math.round(from) + idx}
+            </Text>
+            <HighlightedLine line={line} palette={palette} />
+          </View>
+        ))}
+      </View>
     </View>
   );
 }

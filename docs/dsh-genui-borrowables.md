@@ -230,3 +230,24 @@ SVG 容器上加 `textAlign: "center"`（保留 `overflowX: "auto"`），图会�
 - 保留 94 / 185 / 194 指标卡、右上角「牛马集结」角标与 `12 / 12` 页码。
 
 发小红书时第 12 张改用 `12-gallery-xiaohongshu.png`；原版留给其它平台。
+
+### 5.6 Code / Snippet / Markdown 代码块语法高亮（2026-12-26）
+
+用户反馈截图中带行号的代码块只有单色文字，希望增加高亮与颜色。新增：
+
+- `shared/logic/highlight.ts`：零依赖的词法级高亮器，输出保留全部空白/换行的
+  `SyntaxLine[]`（17 种 token：plain/comment/keyword/string/number/literal/function/type/
+  property/tag/attribute/operator/punctuation/meta/variable/inserted/deleted）。支持 Go、
+  TypeScript/JavaScript、Python、JSON/JSONC、YAML/TOML/INI、SQL、Shell/PowerShell、
+  HTML/XML、CSS/SCSS/LESS、Rust、Java/Kotlin/Swift/C/C++/C#、PHP/Ruby/Lua 等及别名归一化；
+  `plain/text/markdown` 保持纯文本换行；diff 按增删着色；超过 200k 字符回退纯文本。
+- `client/components/syntax.tsx`：亮/暗双主题调色板（关键字紫、函数蓝、类型青、字符串金、
+  数字橙、注释灰斜体、属性浅蓝等）；`HighlightedCode` 用于 `Code` 与 Markdown 围栏代码块，
+  `HighlightedLine` 用于带行号的 `Snippet`。按用户后续反馈「不要左右滑动，可以换行显示」，
+  三类代码块全部使用 `whiteSpace: pre-wrap; overflowWrap: anywhere` 并移除横向 ScrollView；
+  Snippet 行号 `flexShrink:0` + 18px 行高，代码列 `flex:1; minWidth:0`，续行对齐代码列。
+  `client/markdown.tsx` 的围栏代码块也换成会换行的 `HighlightedCode`。
+- 验证：`npm run typecheck`、`npm run build:client` 通过；`npm test` 21 files / **208 tests**
+  全部通过（新增 `shared/logic/highlight.test.ts` 8 项：Go 截图原例、TS、Python、JSON/YAML、
+  HTML、SQL/Shell/Diff、文本逐字符保真）。亮/暗主题 headless Chrome（720px 卡片）视觉检查：
+  Go 行号块、TypeScript、JSON 三类均着色、长行自动换行、无横向滚动容器。

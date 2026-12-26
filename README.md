@@ -104,7 +104,7 @@ Card("总结：接下来先做哪些？", [Form([
 - `Scene3D(meshes, title?, height?, ambient?, background?)`：three.js 0.188，只接受 box / sphere / cone / cylinder / torus 五种基础体与有限数字；支持拖拽旋转、滚轮缩放、双击复位。
 - `Math(tex, display?)`：KaTeX 0.19 公式 + 内嵌 WOFF2 字体；`display: true` 为块级公式（在 DSL 字符串里 LaTeX 反斜杠要写两个）。
 
-另外，`When(condition, children)` 用来做条件字段，`Visual(html, title?, height?)` 把自包含 HTML 塞进卡片里的 sandbox iframe；`Checklist` 支持 `min` / `required`，`Form` 会显示提交进度并拦住未选够的提交；`Row` / `Grid` / `OptionCards` / `Carousel` 的卡片现在会自动等高，`Row` / `Grid` / `OptionCards` / `Choice` 换行时会选均衡列数（例如 4 张卡片变 2×2，而不是 3+1 拉伸），`Carousel` / `Board` / `Tabs` / `Gallery` 窄屏保持横向滚动或固定列宽。
+另外，`When(condition, children)` 用来做条件字段，`Visual(html, title?, height?)` 把自包含 HTML 塞进卡片里的 sandbox iframe；`Checklist` 支持 `min` / `required`，`Form` 会显示提交进度并拦住未选够的提交；`Row` / `Grid` / `OptionCards` / `Carousel` 的卡片现在会自动等高，`Row` / `Grid` / `OptionCards` / `Choice` 换行时会选均衡列数（例如 4 张卡片变 2×2，而不是 3+1 拉伸），`Carousel` / `Board` / `Tabs` / `Gallery` 窄屏保持横向滚动或固定列宽；`Code`、`Snippet` 与 Markdown 围栏代码块会按语言自动做语法着色（Go / TypeScript / JavaScript / Python / JSON / YAML / SQL / Shell / HTML / CSS / Rust 等，亮暗主题各有配色）。
 
 ## 组装回复与待发送队列
 

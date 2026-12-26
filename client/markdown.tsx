@@ -3,6 +3,7 @@ import { openExternalUrl } from "@getpaseo/plugin/client";
 import React, { useMemo } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { parseInline, parseMarkdown, type Block, type Inline } from "../shared/diagram/markdown";
+import { HighlightedCode } from "./components/syntax";
 
 export function MarkdownText({
   text,
@@ -69,17 +70,7 @@ function BlockView({
           padding: 10,
         }}
       >
-        <Text
-          selectable
-          style={{
-            color: theme.colors.foreground,
-            fontFamily: "monospace",
-            fontSize: 12,
-            lineHeight: 18,
-          }}
-        >
-          {block.text}
-        </Text>
+        <HighlightedCode code={block.text} language={block.language} theme={theme} />
       </View>
     );
   }
